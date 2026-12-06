@@ -192,12 +192,16 @@ class _DataPageState extends ConsumerState<DataPage> {
       final result = await service.importJson(bytes, passphrase: passphrase);
       await _loadCounts();
       _snack(
-        l10n?.dataImportSummary(
+        l10n?.dataImportSummaryWithExtras(
               result.messages,
               result.sessions,
               result.friends,
+              result.marks,
+              result.outbox,
             ) ??
-            '导入完成：消息 ${result.messages} 条，会话 ${result.sessions} 个，好友 ${result.friends} 个',
+            '导入完成：消息 ${result.messages} 条，会话 ${result.sessions} 个，'
+            '好友 ${result.friends} 个，收藏/删除标记 ${result.marks} 个，'
+            '待发消息 ${result.outbox} 条',
       );
     } catch (e) {
       _snack(l10n?.dataImportFailed(e) ?? '导入失败：$e');

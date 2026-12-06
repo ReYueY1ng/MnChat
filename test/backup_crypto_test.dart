@@ -133,4 +133,98 @@ void main() {
       expect(result.messages, 1);
     });
   });
+
+  group('BackupService 收藏与发件箱', () {
+    late AppDatabase db;
+
+    setUp(() async {
+      db = newTestDb();
+      await db.insertMessage(
+        ChatMessagesCompanion.insert(
+          content: '被收藏的消息',
+          sessionKey: 'friend_1001',
+          uin: 1001,
+          time: 1700000000,
+          isSuccess: true,
+          isSystemMsg: false,
+          isTime: false,
+          direction: 'in',
+          ownerUin: const Value(7),
+        ),
+      );
+      await db.setMessageMark(
+        ownerUin: 7,
+        sessionKey: 'friend_1001',
+        msgUin: 1001,
+        msgTime: 1700000000,
+        kind: 'favorite',
+        on: true,
+      );
+      await db.enqueueOutbox(
+        ChatOutboxCompanion.insert(
+          ownerUin: 7,
+          sessionKey: 'friend_1001',
+          typeId: 1,
+          sessionId: 1001,
+          content: '没发出去的话',
+          extendData: const Value('enc-quote'),
+          msgType: const Value(4),
+          createdAt: 1700000001,
+          nextAttemptAt: 1700000003,
+        ),
+      );
+    });
+    tearDown(() => db.close());
+
+    test('导出/导入保留收藏标记与发件箱（含 extend_data / msg_type）', () async {
+      final bytes = await BackupService(db).exportJson(7);
+      final target = newTestDb();
+      addTearDown(target.close);
+
+      final result = await BackupService(target).importJson(bytes);
+      expect(result.marks, 1);
+      expect(result.outbox, 1);
+
+      final marks = await target.messageMarkKeys(
+        7,
+        'favorite',
+        sessionKey: 'friend_1001',
+      );
+      expect(marks, contains('1001_1700000000'));
+
+      final outbox = await target.allOutbox(7);
+      expect(outbox, hasLength(1));
+      expect(outbox.single.content, '没发出去的话');
+      expect(outbox.single.extendData, 'enc-quote');
+      expect(outbox.single.msgType, 4);
+    });
+
+    test('重复导入幂等：第二次不再插入', () async {
+      final bytes = await BackupService(db).exportJson(7);
+      final target = newTestDb();
+      addTearDown(target.close);
+      await BackupService(target).importJson(bytes);
+      final again = await BackupService(target).importJson(bytes);
+      expect(again.marks, 0);
+      expect(again.outbox, 0);
+    });
+
+    test('v1 备份（无 marks/outbox 字段）仍能导入', () async {
+      final v1 = utf8.encode(
+        jsonEncode({
+          'app': 'mnchat',
+          'version': 1,
+          'ownerUin': 7,
+          'messages': <Object>[],
+          'sessions': <Object>[],
+          'friends': <Object>[],
+        }),
+      );
+      final target = newTestDb();
+      addTearDown(target.close);
+      final result = await BackupService(target).importJson(v1);
+      expect(result.marks, 0);
+      expect(result.outbox, 0);
+    });
+  });
 }
