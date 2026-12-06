@@ -228,6 +228,19 @@ class TrayService {
     _closeToTray = value;
   }
 
+  /// 更新托盘悬停提示（Windows）。未初始化 / 非 Windows 为空操作。
+  ///
+  /// Linux 的 SNI 提示是 PropertiesGet 里一次性构造的结构，本仓不实现属性变更
+  /// 信号，因此那边由窗口标题承载未读数。
+  static Future<void> setTooltip(String text) async {
+    if (!_initialized || !_isWindows) return;
+    try {
+      await tm.trayManager.setToolTip(text);
+    } catch (e) {
+      log.debug('setToolTip 失败: $e', tag: _logTag);
+    }
+  }
+
   /// 退出时清理托盘。
   static Future<void> dispose() async {
     if (!_initialized) return;

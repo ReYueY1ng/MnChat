@@ -83,3 +83,27 @@ class WindowSizeKeeper with WindowListener {
     }
   }
 }
+
+/// 桌面窗口/托盘标题：有未读时带 (N) 前缀，0 条为纯应用名。
+///
+/// 纯函数，便于单测；超过 99 显示 99+（与列表角标口径一致）。
+String desktopTitleForUnread(int unread, {String app = 'MnChat'}) {
+  if (unread <= 0) return app;
+  return '(${unread > 99 ? '99+' : unread}) $app';
+}
+
+/// 把未读总数同步到窗口标题与托盘提示（非桌面平台为空操作）。
+Future<void> syncDesktopUnread(int unread) async {
+  final title = desktopTitleForUnread(unread);
+  try {
+    await TrayService.setTooltip(title);
+  } catch (e) {
+    log.debug('托盘提示更新失败（已忽略）: $e', tag: _logTag);
+  }
+  if (!TrayService.isDesktop) return;
+  try {
+    await windowManager.setTitle(title);
+  } catch (e) {
+    log.warn('窗口标题更新失败（已忽略）: $e', tag: _logTag);
+  }
+}
