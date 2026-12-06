@@ -87,10 +87,21 @@ final outboxServiceProvider = Provider<OutboxService>((ref) {
     },
     getMyUin: () => ref.read(myUinProvider),
     send: (m) async {
-      final resp = m.type == ChatSessionType.friend
-          ? await chat.sendFriendMessage(m.sessionId, m.text)
-          : await chat.sendGroupMessage(m.sessionId, m.text);
-      if (!responseOk(resp)) return false;
+      final extend = m.extendData;
+      if (extend != null && extend.isNotEmpty) {
+        // 引用 / 语音 / 图片卡片：带原信封重发，不退化成纯文本。
+        await chat.sendMessageWithExtend(
+          type: m.type,
+          sessionId: m.sessionId,
+          text: m.text,
+          extendData: extend,
+          msgType: m.msgType,
+        );
+      } else if (m.type == ChatSessionType.friend) {
+        await chat.sendFriendMessage(m.sessionId, m.text);
+      } else {
+        await chat.sendGroupMessage(m.sessionId, m.text);
+      }
       // 成功：把本地那条失败回显标回成功（秒级时间 + 正文定位）。
       chat.confirmOutboxMessage(
         type: m.type,

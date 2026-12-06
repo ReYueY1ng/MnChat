@@ -33,7 +33,11 @@ import '../core/models/nickname.dart' show plainNickname;
 import '../core/models/session_key.dart' show sessionKeyOf;
 import '../core/services/chat_service.dart';
 import '../core/services/chat_image.dart'
-    show kVoiceCarrierExt, uploadChatImage, uploadChatMedia;
+    show
+        kVoiceCarrierExt,
+        buildImageShareExtend,
+        uploadChatImage,
+        uploadChatMedia;
 import '../core/services/profile.dart' show ProfileClient;
 import '../core/services/voice_clip.dart'
     show voiceDurationSeconds, voiceSecondsLabel;
@@ -1367,11 +1371,13 @@ class _ChatPageState extends ConsumerState<ChatPage>
         }
       }
       // 入发件箱：连接恢复后自动按退避重试；短时间内重复入队由服务去重。
+      // extend_data 一起入队：引用回复重试时仍带结构化引用，而不是降级成纯文本。
       unawaited(
         _outbox.enqueue(
           type: widget.type,
           sessionId: widget.sessionId,
           text: trimmed,
+          extendData: extend,
         ),
       );
       _draftTimer?.cancel();
@@ -1497,10 +1503,35 @@ class _ChatPageState extends ConsumerState<ChatPage>
         return;
       }
       final service = ref.read(chatServiceProvider);
-      if (widget.type == ChatSessionType.group) {
-        await service.sendGroupImageShare(widget.sessionId, url: url);
-      } else {
-        await service.sendImageShare(widget.sessionId, url: url);
+      final extend = buildImageShareExtend(
+        nickname: ref.read(authProvider).auth?.name ?? '',
+        url: url,
+      );
+      try {
+        if (widget.type == ChatSessionType.group) {
+          await service.sendGroupImageShare(widget.sessionId, url: url);
+        } else {
+          await service.sendImageShare(widget.sessionId, url: url);
+        }
+      } catch (e) {
+        // 卡片被服务端拒绝：本地失败回显 + 进发件箱，重试仍发同一张卡片。
+        service.addLocalMessage(
+          widget.type,
+          widget.sessionId,
+          '[图片]',
+          isSuccess: false,
+          extendData: extend,
+        );
+        unawaited(
+          _outbox.enqueue(
+            type: widget.type,
+            sessionId: widget.sessionId,
+            text: '[图片]',
+            extendData: extend,
+            msgType: 4,
+          ),
+        );
+        rethrow;
       }
     } catch (e) {
       if (!mounted) return;
@@ -1608,18 +1639,39 @@ class _ChatPageState extends ConsumerState<ChatPage>
         'seconds': seconds,
       });
       final service = ref.read(chatServiceProvider);
-      if (widget.type == ChatSessionType.group) {
-        await service.sendGroupMessageWithEnvelope(
+      final extend = encodeMnExtendData(envelope);
+      try {
+        if (widget.type == ChatSessionType.group) {
+          await service.sendGroupMessageWithEnvelope(
+            widget.sessionId,
+            visible,
+            envelope: envelope,
+          );
+        } else {
+          await service.sendFriendMessageWithEnvelope(
+            widget.sessionId,
+            visible,
+            envelope: envelope,
+          );
+        }
+      } catch (e) {
+        // 失败回显 + 入发件箱：重试仍带语音信封（URL/时长），不会退化成纯文本。
+        service.addLocalMessage(
+          widget.type,
           widget.sessionId,
           visible,
-          envelope: envelope,
+          isSuccess: false,
+          extendData: extend,
         );
-      } else {
-        await service.sendFriendMessageWithEnvelope(
-          widget.sessionId,
-          visible,
-          envelope: envelope,
+        unawaited(
+          _outbox.enqueue(
+            type: widget.type,
+            sessionId: widget.sessionId,
+            text: visible,
+            extendData: extend,
+          ),
         );
+        rethrow;
       }
     } catch (e) {
       if (!mounted) return;

@@ -207,6 +207,31 @@ void main() {
       expect(await db.outboxCount(owner), 0);
     });
 
+    test('envelope/msgType 随队列持久化，重试时原样交给发送器', () async {
+      final s = _Sender([true]);
+      final svc = OutboxService(
+        getDb: () => db,
+        getMyUin: () => owner,
+        send: s.call,
+        now: clock.now,
+        autoFlush: false,
+      );
+      addTearDown(svc.dispose);
+      await svc.enqueue(
+        type: ChatSessionType.friend,
+        sessionId: 1001,
+        text: '「引用」回复',
+        extendData: 'enc-quote',
+        msgType: 4,
+      );
+      clock.advance(const Duration(seconds: 3));
+      await svc.flushDue();
+
+      expect(s.sent, hasLength(1));
+      expect(s.sent.single.extendData, 'enc-quote');
+      expect(s.sent.single.msgType, 4);
+    });
+
     test('达到最大次数后不再自动重试，但保留给手动重试', () async {
       final always = _Sender(List<bool>.generate(OutboxService.maxAttempts, (_) => false));
       final failing = OutboxService(

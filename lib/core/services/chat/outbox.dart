@@ -11,6 +11,8 @@ library;
 import 'dart:async';
 import 'dart:math';
 
+import 'package:drift/drift.dart' show Value;
+
 import '../../models/messages.dart';
 import '../../models/session_key.dart' show sessionKeyOf;
 import '../../storage/app_database.dart';
@@ -25,6 +27,8 @@ class OutboxMessage {
     required this.text,
     required this.attempts,
     required this.createdAt,
+    this.extendData,
+    this.msgType = 1,
   });
 
   final int id;
@@ -37,6 +41,14 @@ class OutboxMessage {
 
   /// 失败回显那条本地消息的时间（epoch 秒）；重试成功时用它把气泡标回成功。
   final int createdAt;
+
+  /// 私有信封 / 分享卡的 extend_data；普通文本为空。
+  ///
+  /// 引用、语音、图片重试时带上它，否则重试发出去的是降级后的纯文本。
+  final String? extendData;
+
+  /// 服务端消息类型（1=普通文本，4=分享卡）。
+  final int msgType;
 
   String get sessionKey => sessionKeyOf(type, sessionId);
 }
@@ -114,6 +126,8 @@ class OutboxService {
     required ChatSessionType type,
     required int sessionId,
     required String text,
+    String? extendData,
+    int msgType = 1,
   }) async {
     final db = getDb();
     final owner = getMyUin();
@@ -135,6 +149,8 @@ class OutboxService {
           typeId: type == ChatSessionType.friend ? 1 : 2,
           sessionId: sessionId,
           content: text,
+          extendData: Value(extendData),
+          msgType: Value(msgType),
           createdAt: created,
           nextAttemptAt: created + 2,
         ),
@@ -169,6 +185,8 @@ class OutboxService {
           text: r.content,
           attempts: r.attempts,
           createdAt: r.createdAt,
+          extendData: r.extendData,
+          msgType: r.msgType,
         );
         try {
           final ok = await send(message);
@@ -244,6 +262,8 @@ class OutboxService {
             text: r.content,
             attempts: r.attempts,
             createdAt: r.createdAt,
+            extendData: r.extendData,
+            msgType: r.msgType,
           ),
         );
         if (!ok) continue;

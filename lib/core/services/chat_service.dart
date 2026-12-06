@@ -694,6 +694,42 @@ class ChatService {
     return resp;
   }
 
+  /// 发件箱重试用：把已编码的 `extend_data` / `msg_type` 原样重发。
+  ///
+  /// 引用、语音、图片卡片第一次失败后进发件箱；重试不能只发正文，否则对方
+  /// 收到的是降级后的纯文本。
+  Future<Map<String, Object?>> sendMessageWithExtend({
+    required ChatSessionType type,
+    required int sessionId,
+    required String text,
+    required String extendData,
+    int msgType = 1,
+  }) async {
+    if (type == ChatSessionType.friend) {
+      final friend = _friend;
+      if (friend == null) throw StateError('not logged in');
+      final resp = await friend.sendChatMsg(
+        desUin: sessionId,
+        msg: text,
+        msgtype: msgType,
+        issys: msgType == 4 ? 1 : 0,
+        extendData: extendData,
+      );
+      _requireAccepted('send_chat_msg', resp);
+      return resp;
+    }
+    final group = _group;
+    if (group == null) throw StateError('not logged in');
+    final resp = await group.sendMsg(
+      groupId: sessionId,
+      text: text,
+      msgtype: msgType,
+      extendData: extendData,
+    );
+    _requireAccepted('send_msg', resp);
+    return resp;
+  }
+
   /// 发送"动态分享"卡片消息（shareType=19 DYNAMIC_NOTICE）。
   ///
   /// extend_data 对齐反编译 DYNAMIC_NOTICE 分享：`url_encode(base64(JSON{
