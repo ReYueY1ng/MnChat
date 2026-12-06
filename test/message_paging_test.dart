@@ -119,6 +119,53 @@ void main() {
     });
   });
 
+  group('历史合并', () {
+    test('mergeMessages 只补缺行：传最新窗口不删窗口外的旧历史', () async {
+      // 复现过的回归：进会话后 persistHistory 传的是内存窗口（200 条），
+      // 旧实现按差集删掉了窗口外的 100 条，分页也找不回来。
+      for (var i = 0; i < 300; i++) {
+        await db.insertMessageIdempotent(msg(uin: 2, time: 1000 + i, text: 'm$i'));
+      }
+      expect(await db.countMessages(owner), 300);
+
+      final latest = await db.latestMessages(owner, key, limit: 200);
+      final window = [
+        for (final r in latest)
+          ChatMessagesCompanion.insert(
+            content: r.content,
+            sessionKey: key,
+            uin: r.uin,
+            time: r.time,
+            isSuccess: true,
+            isSystemMsg: false,
+            isTime: false,
+            direction: 'in',
+            ownerUin: const Value(owner),
+          ),
+      ];
+      await db.mergeMessages(owner, key, window);
+
+      expect(await db.countMessages(owner), 300);
+    });
+
+    test('mergeMessages 重复行幂等，不产生第二行', () async {
+      await db.insertMessage(msg(uin: 1, time: 10, text: 'dup'));
+      await db.mergeMessages(owner, key, [
+        msg(uin: 1, time: 10, text: 'dup'),
+        msg(uin: 1, time: 11, text: 'new'),
+      ]);
+      final rows = await db.latestMessages(owner, key, limit: 10);
+      expect(rows.map((r) => r.content).toList(), ['dup', 'new']);
+    });
+
+    test('replaceMessages 仍是整段替换（显式全量同步用）', () async {
+      await seedFive();
+      await db.replaceMessages(owner, key, [msg(uin: 1, time: 200, text: 'only')]);
+      final rows = await db.latestMessages(owner, key, limit: 10);
+      expect(rows.map((r) => r.content).toList(), ['only']);
+    });
+  });
+
   group('幂等写入', () {
     test('同一逻辑消息重复写入只落一行', () async {
       final row = msg(uin: 9, time: 500, text: 'same');

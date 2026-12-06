@@ -446,37 +446,25 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
-  /// 增量合并某会话历史：插入缺的行、删掉已不在 incoming 里的旧行。
+  /// 增量合并某会话历史：只插入缺的行，**不删除任何已有行**。
   ///
   /// 与 [replaceMessages] 的区别：不再「先全删再全插」。历史同步一次会重写
   /// 整会话（每次插入都触发 FTS 触发器），在几千条的会话上是明显的写放大。
-  /// 这里只动差异行，且插入是幂等的（`insertOrIgnore`）。
+  /// 这里只补缺行，且插入是幂等的（`insertOrIgnore`）。
+  ///
+  /// 为什么不再删除「不在 incoming 里的旧行」：调用方（`MessageStore.persistHistory`）
+  /// 传进来的是**内存窗口**（重启恢复 200 条 / 收起会话后 50-100 条），不是整段
+  /// 历史。按窗口做差集删除会把窗口以外的几千条本地记录静默删掉，而且分页
+  /// （`messagesBefore`）再也找不回来。真正的「整段替换」只有 [replaceMessages]。
   Future<void> mergeMessages(
     int ownerUin,
     String key,
     List<ChatMessagesCompanion> rows,
   ) async {
-    final incoming = <String>{
-      for (final r in rows) '${r.uin.value}:${r.time.value}:${r.content.value}',
-    };
-    final existing = await (select(
-      chatMessages,
-    )..where((t) => t.ownerUin.equals(ownerUin) & t.sessionKey.equals(key)))
-        .get();
-    final stale = <int>[
-      for (final r in existing)
-        if (!incoming.contains('${r.uin}:${r.time}:${r.content}')) r.id,
-    ];
-    await transaction(() async {
-      if (stale.isNotEmpty) {
-        await (delete(chatMessages)..where((t) => t.id.isIn(stale))).go();
-      }
-      if (rows.isNotEmpty) {
-        await batch(
-          (b) => b.insertAll(chatMessages, rows, mode: InsertMode.insertOrIgnore),
-        );
-      }
-    });
+    if (rows.isEmpty) return;
+    await batch(
+      (b) => b.insertAll(chatMessages, rows, mode: InsertMode.insertOrIgnore),
+    );
   }
 
   /// 按逻辑身份找消息行 id（历史游标用）：找不到返回 null。
