@@ -2,7 +2,7 @@
 
 迷你世界（Mini World）外部聊天客户端 — Flutter/Dart 实现。
 
-支持 Linux 桌面与 Android；提供 Windows runner，但 **Windows 版目前仅支持前台聊天**（无后台通知与系统托盘），**不支持 Web**（已移除）。
+支持 Linux 桌面与 Android；提供 Windows runner，但 **Windows 版目前仅支持前台聊天**（无后台通知，系统托盘可用），**不支持 Web**（已移除）。
 
 ## 功能
 
@@ -59,5 +59,5 @@ Termux 本地构建：`android/gradle.properties` 里 `android.aapt2FromMavenOve
 
 - 仅支持口令登录，不支持微信 / QQ 登录
 - 平台：不支持 Web / iOS / macOS
-- Windows：可构建、可前台聊天，但**没有后台通知与系统托盘**（`PlatformCapabilities` 与设置页会明确提示）
+- Windows：可构建、可前台聊天，有系统托盘但**没有后台通知**（`PlatformCapabilities` 与设置页会明确提示）
 
