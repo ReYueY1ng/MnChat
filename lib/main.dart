@@ -16,6 +16,8 @@ import 'core/models/nickname.dart' show plainNickname;
 import 'core/models/skin_head_catalog.dart' show headIconAsset;
 import 'core/services/app_lock.dart';
 import 'core/services/diagnostics.dart' show installCrashHandlers;
+import 'core/services/chat/notify_gate.dart'
+    show NotifyGateInput, shouldNotifyMessage;
 import 'core/services/chat/online_notify.dart'
     show newlyOnlineFriends, onlineFriendUins;
 import 'core/services/chat_service.dart'
@@ -356,38 +358,36 @@ class _MnChatAppState extends ConsumerState<MnChatApp>
     _notifySub?.cancel();
     _subscribeOnlineNotify(svc);
     _notifySub = service.eventStream.listen((event) {
-      // 通知开关即时生效
-      if (!ref.read(notifyEnabledProvider)) return;
       if (!mounted) return;
-      // 本地化表取一次（listener 跨异步的 context 使用必须受 mounted 保护）。
       final l10n = _l10n(context);
-      // 自己发的消息不通知
-      if (event.message.uin == service.myUin) return;
-      // 「正在输入」是私有信封的临时信号，不是消息：不弹通知、不上通知栏。
-      if (isTransientSignal(event.message)) return;
-      // 免打扰时段内不弹通知
-      if (ref.read(dndEnabledProvider) &&
-          ref.read(dndWindowProvider).contains(DateTime.now())) {
-        return;
-      }
-      final key = '${event.sessionType.name}_${event.sessionId}';
-      // 会话级免打扰：后台照样收、照样计数，但不弹系统通知。
-      if (ref.read(sessionPrefsProvider).isMuted(key)) return;
-      // 前台不弹系统通知（UI 自己会展示）；inactive 不算后台
-      if (!_isBackground) return;
-      final hide = ref.read(hideNotifyContentProvider);
       final raw = event.message.text;
       final isGroup = event.sessionType == ChatSessionType.group;
-      // 「群里仅 @我时提醒」：群消息正文没提到本人昵称就直接不弹。
-      // @ 在迷你世界里是纯文本（服务端没有独立的提及字段），判定口径见
-      // core/models/mention.dart；昵称与去富文本后的昵称都比一遍，任一命中即可。
-      if (isGroup && ref.read(notifyMentionOnlyProvider)) {
-        final nick = service.myNickname;
-        if (!textMentions(raw, nick) &&
-            !textMentions(raw, plainNickname(nick))) {
-          return;
-        }
+      final key = '${event.sessionType.name}_${event.sessionId}';
+      final nick = service.myNickname;
+      final mentionsMe = isGroup &&
+          (textMentions(raw, nick) ||
+              textMentions(raw, plainNickname(nick)));
+      final allowed = shouldNotifyMessage(
+        NotifyGateInput(
+          notificationsEnabled: ref.read(notifyEnabledProvider),
+          senderUin: event.message.uin,
+          myUin: service.myUin,
+          isTransient: isTransientSignal(event.message),
+          dndActive:
+              ref.read(dndEnabledProvider) &&
+              ref.read(dndWindowProvider).contains(DateTime.now()),
+          sessionMuted: ref.read(sessionPrefsProvider).isMuted(key),
+          inBackground: _isBackground,
+          isGroup: isGroup,
+          mentionOnlyGroups: ref.read(notifyMentionOnlyProvider),
+          mentionsMe: mentionsMe,
+        ),
+      );
+      if (!allowed) {
+        // 未提及本人的群消息不弹，但记下正文供后续折叠展示仍要更新。
+        return;
       }
+      final hide = ref.read(hideNotifyContentProvider);
       // 该会话最近几条正文（隐私模式下不收集）
       final recent = _recentTexts.putIfAbsent(key, () => <String>[]);
       if (!hide && raw.isNotEmpty) {

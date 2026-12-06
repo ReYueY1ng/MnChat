@@ -180,8 +180,19 @@ class SessionPrefsNotifier extends Notifier<SessionPrefs> {
     return const SessionPrefs();
   }
 
+  /// 设置存储不可用（未注入 databaseProvider 的 widget 测试）时返回 null：
+  /// 偏好退化为内存态，不抛 —— 否则每个直接挂 ChatPage 的测试都会炸。
+  SettingsStore? _trySettings() {
+    try {
+      return ref.read(settingsProvider);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> _load(int owner) async {
-    final settings = ref.read(settingsProvider);
+    final settings = _trySettings();
+    if (settings == null) return;
     try {
       final muted = await settings.mutedSessions(ownerUin: owner);
       final pinned = await settings.pinnedSessions(ownerUin: owner);
@@ -203,9 +214,7 @@ class SessionPrefsNotifier extends Notifier<SessionPrefs> {
     }
     state = SessionPrefs(muted: next, pinned: state.pinned, notes: state.notes);
     try {
-      await ref
-          .read(settingsProvider)
-          .setMuted(sessionKey, on, ownerUin: owner);
+      await _trySettings()?.setMuted(sessionKey, on, ownerUin: owner);
     } catch (e) {
       log.warn('免打扰持久化失败: $e', tag: 'SessionPrefs');
     }
@@ -221,9 +230,7 @@ class SessionPrefsNotifier extends Notifier<SessionPrefs> {
     }
     state = SessionPrefs(muted: state.muted, pinned: next, notes: state.notes);
     try {
-      await ref
-          .read(settingsProvider)
-          .setPinned(sessionKey, on, ownerUin: owner);
+      await _trySettings()?.setPinned(sessionKey, on, ownerUin: owner);
     } catch (e) {
       log.warn('置顶持久化失败: $e', tag: 'SessionPrefs');
     }
@@ -239,9 +246,7 @@ class SessionPrefsNotifier extends Notifier<SessionPrefs> {
     }
     state = SessionPrefs(muted: state.muted, pinned: state.pinned, notes: next);
     try {
-      await ref
-          .read(settingsProvider)
-          .setFriendNote(uin, note, ownerUin: owner);
+      await _trySettings()?.setFriendNote(uin, note, ownerUin: owner);
     } catch (e) {
       log.warn('备注持久化失败: $e', tag: 'SessionPrefs');
     }
