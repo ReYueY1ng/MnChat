@@ -40,6 +40,7 @@ import 'name_rules.dart';
 import 'player_home.dart';
 import 'profile.dart';
 import 'request_errors.dart' show responseOk;
+import 'app_failure.dart' show BusinessFailure;
 import 'social_sign.dart';
 import '../utils/log.dart';
 
@@ -637,8 +638,15 @@ class ChatService {
   // ── 消息读写 ───────────────────────────────────────────────────────────
 
   /// 发送好友私聊消息。
-  Future<Map<String, Object?>> sendFriendMessage(int desUin, String msg) =>
-      _commands.sendFriendMessage(desUin, msg);
+  ///
+  /// 业务码非 0（`{"result":2}` / `{"code":9}`）同样视为失败并抛
+  /// [BusinessFailure]：否则调用方只在真异常时进失败分支，把被服务端拒绝的
+  /// 消息当成已发出（不回显失败、不进发件箱、不重试）。
+  Future<Map<String, Object?>> sendFriendMessage(int desUin, String msg) async {
+    final resp = await _commands.sendFriendMessage(desUin, msg);
+    _requireAccepted('send_chat_msg', resp);
+    return resp;
+  }
 
   /// 发好友消息，并把私有信封放在 `extend_data`（正文只放可见文本）。
   ///
@@ -660,11 +668,13 @@ class ChatService {
   }) async {
     final friend = _friend;
     if (friend == null) throw StateError('not logged in');
-    return friend.sendChatMsg(
+    final resp = await friend.sendChatMsg(
       desUin: desUin,
       msg: visible,
       extendData: encodeMnExtendData(envelope),
     );
+    _requireAccepted('send_chat_msg', resp);
+    return resp;
   }
 
   /// 群聊版本（群通道没 `issys`，其余与好友一致）。
@@ -675,11 +685,13 @@ class ChatService {
   }) async {
     final group = _group;
     if (group == null) throw StateError('not logged in');
-    return group.sendMsg(
+    final resp = await group.sendMsg(
       groupId: groupId,
       text: visible,
       extendData: encodeMnExtendData(envelope),
     );
+    _requireAccepted('send_msg', resp);
+    return resp;
   }
 
   /// 发送"动态分享"卡片消息（shareType=19 DYNAMIC_NOTICE）。
@@ -713,6 +725,7 @@ class ChatService {
       issys: 1,
       extendData: extend,
     );
+    _requireAccepted('send_chat_msg', resp);
     return resp;
   }
 
@@ -739,6 +752,7 @@ class ChatService {
         content: content,
       ),
     );
+    _requireAccepted('send_chat_msg', resp);
     return resp;
   }
 
@@ -751,7 +765,7 @@ class ChatService {
     final group = _group;
     final auth = _auth;
     if (group == null || auth == null) throw StateError('not logged in');
-    return group.sendMsg(
+    final resp = await group.sendMsg(
       groupId: groupId,
       text: content.isEmpty ? '[图片]' : content,
       msgtype: 4,
@@ -761,6 +775,8 @@ class ChatService {
         content: content,
       ),
     );
+    _requireAccepted('send_msg', resp);
+    return resp;
   }
 
   // ── 好友申请 ─────────────────────────────────────────────────────────
@@ -778,8 +794,36 @@ class ChatService {
       _friendAdmin.rejectFriendRequest(uin);
 
   /// 发送群聊消息。
-  Future<Map<String, Object?>> sendGroupMessage(int groupId, String msg) =>
-      _commands.sendGroupMessage(groupId, msg);
+  ///
+  /// 与 [sendFriendMessage] 同一口径：业务码非 0 抛 [BusinessFailure]。
+  Future<Map<String, Object?>> sendGroupMessage(int groupId, String msg) async {
+    final resp = await _commands.sendGroupMessage(groupId, msg);
+    _requireAccepted('send_msg', resp);
+    return resp;
+  }
+
+  /// 发送类接口的统一受理判定：没有明确成功的业务码就抛。
+  ///
+  /// [action] 只用于错误文案（`send_chat_msg` / `send_msg`）。
+  void _requireAccepted(String action, Map<String, Object?> resp) {
+    if (responseOk(resp)) return;
+    final code = _firstStatusCode(resp);
+    final msg = resp['msg'] ?? resp['errmsg'] ?? resp['err_msg'];
+    throw BusinessFailure(code ?? -1, msg?.toString() ?? action);
+  }
+
+  /// 取第一个数字业务码（`code`/`ret`/`result`）；没有则 null。
+  static int? _firstStatusCode(Map<String, Object?> resp) {
+    for (final key in const ['code', 'ret', 'result']) {
+      final v = resp[key];
+      if (v is num) return v.toInt();
+      if (v is String) {
+        final n = int.tryParse(v);
+        if (n != null) return n;
+      }
+    }
+    return null;
+  }
 
   // ── 黑名单（对齐 friendservice.lua handle_black / clear_black）─────────
 
