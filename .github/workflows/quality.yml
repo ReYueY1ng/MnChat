@@ -1,0 +1,45 @@
+name: Quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read Flutter version from .fvmrc
+        id: fvm
+        run: echo "version=$(jq -r .flutter .fvmrc)" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.fvm.outputs.version }}
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # lib/ 基线是 0 issue（含 info）；test/ 只允许既有 3 条 info。
+      # 用 --fatal-infos 守 lib，test/ 用 --no-fatal-infos，避免历史遗留把门禁卡死。
+      - name: Analyze lib (fatal on infos)
+        run: dart analyze --fatal-infos lib
+
+      - name: Analyze test (fatal on warnings)
+        run: flutter analyze --no-fatal-infos --no-pub
+
+      - name: Run test suite
+        run: flutter test --reporter=compact

@@ -12,16 +12,16 @@ MNChat — a Flutter/Dart cross-platform chat client (Mini World social app). Fl
 MNChat/
 ├── lib/main.dart         # entry; wires AppDatabase, SettingsStore, all service clients
 ├── lib/app/              # desktop shell + deep-link coordinators (tray/window size/links)
-├── lib/ui/               # MainShell + 32 *_page.dart libraries (88 files / 30,044 LOC) + widgets/ + theme/
+├── lib/ui/               # MainShell + 37 *_page.dart libraries (89 files / ~30,500 LOC) + widgets/ + theme/
 ├── lib/core/             # framework leaf: net/, protocol/, utils/, services/ (+chat/), models/, storage/, crypto/
 ├── lib/state/            # Riverpod graph: 7 files / 1,273 LOC / 56 providers; one import surface
 ├── lib/chat/             # 2 files / 417 LOC; sessionKey adapter, forwards to core/models/session_key.dart
-├── test/                 # 132 test files / 21,410 LOC + test/support/harness.dart (DB/clock/mount)
+├── test/                 # 143 test files / ~23,000 LOC + test/support/harness.dart (DB/clock/mount)
 ├── tool/                 # 4 live-server Dart CLIs; emoji_anim/ Spine→webp pipeline; mitm/ capture addon
 ├── assets/               # 5,226 webp (headframes, emoticon anim); every path declared in pubspec.yaml
 ├── design/logo/          # 5 SVGs, viewBox-scaled, brand fill #108850
 ├── android/ windows/ linux/  # platform shells; android holds the native MethodChannel bridge
-└── .github/workflows/    # 3 build-only jobs (apk/linux/windows); no analyze/test job
+└── .github/workflows/    # quality (analyze+test), 3 build jobs (apk/linux/windows), tag release
 ```
 
 ## WHERE TO LOOK
@@ -97,7 +97,7 @@ MNChat/
 fvm flutter pub get                    # resolve deps (fvm-pinned Flutter 3.47.2 via .fvmrc)
 dart analyze --fatal-infos lib         # lib/ 基线：0 issue（info 也算失败）
 fvm flutter analyze --no-fatal-infos   # 全仓基线：0 error / 0 warning
-fvm flutter test                       # whole suite (94 files)
+fvm flutter test                       # whole suite (143 files)
 fvm dart run build_runner build        # regenerate app_database.g.dart after schema changes
 fvm flutter run -d linux               # or: fvm flutter build apk --release
 
