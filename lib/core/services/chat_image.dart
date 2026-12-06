@@ -82,6 +82,13 @@ String mediaExtensionOf(String fileName, {String fallback = 'png'}) {
 /// 対端下载后仍能正常播。官方客户端看不到这个 URL（它只读正文），不受影响。
 const String kVoiceCarrierExt = 'png';
 
+/// 图片分享卡的正文占位。
+///
+/// 这是**上服务端的裸正文**（官方客户端看到的也是它），不是本地展示文案，
+/// 因此不进 l10n：换了语言，发出去的卡也应该长得一样。失败回显与发件箱重试
+/// 都用同一常量，保证同一条消息不会因为路径不同而变成两行。
+const String kImagePlaceholderText = '[图片]';
+
 /// 编码「图片」分享卡的 `extend_data`。
 ///
 /// 字段与 [ChatService.sendDynamicsShare] 一致（`nickname`/`shareType`/
