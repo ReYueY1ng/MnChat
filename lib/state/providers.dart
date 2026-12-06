@@ -27,7 +27,7 @@ import '../core/services/message_center.dart';
 import '../core/services/msg_box.dart';
 import '../core/services/notification_service.dart';
 import '../core/services/partner.dart';
-import '../core/services/request_errors.dart' show RequestErrorBus, responseOk;
+import '../core/services/request_errors.dart' show RequestErrorBus;
 import '../core/services/social_sign.dart'
     show DeclarationCatalog, DeclarationConfigClient;
 import '../core/services/profile.dart';

@@ -413,41 +413,122 @@ class SettingsStore {
     await setString(key, jsonEncode(m));
   }
 
-  /// 会话是否免打扰。
-  Future<bool> isMuted(String sessionKey2) async {
+  /// 账号内的会话 key：`u<uin>:friend_1`。
+  ///
+  /// 免打扰/置顶以前只按 sessionKey 存，两个账号共用同一个好友时状态互相串味。
+  /// owner 非 0 时加前缀隔离；旧数据（无前缀）读时兼容。
+  static String scopedSessionKey(String sessionKey2, int ownerUin) =>
+      ownerUin == 0 ? sessionKey2 : 'u$ownerUin:$sessionKey2';
+
+  static bool _hasScope(String key) => RegExp(r'^u\d+:').hasMatch(key);
+
+  /// 会话是否免打扰（[ownerUin] 非 0 时按账号隔离；旧无前缀数据仍生效）。
+  Future<bool> isMuted(String sessionKey2, {int ownerUin = 0}) async {
     final set = await _sessionFlagSet(SettingsKeys.mutedSessions);
-    return set.contains(sessionKey2);
+    return set.contains(scopedSessionKey(sessionKey2, ownerUin)) ||
+        (ownerUin != 0 && set.contains(sessionKey2));
   }
 
   /// 设置会话免打扰。
-  Future<void> setMuted(String sessionKey2, bool on) =>
-      _setSessionFlag(SettingsKeys.mutedSessions, sessionKey2, on);
+  Future<void> setMuted(
+    String sessionKey2,
+    bool on, {
+    int ownerUin = 0,
+  }) => _setSessionFlag(
+    SettingsKeys.mutedSessions,
+    scopedSessionKey(sessionKey2, ownerUin),
+    on,
+  );
 
   /// 会话是否置顶。
-  Future<bool> isPinned(String sessionKey2) async {
+  Future<bool> isPinned(String sessionKey2, {int ownerUin = 0}) async {
     final set = await _sessionFlagSet(SettingsKeys.pinnedSessions);
-    return set.contains(sessionKey2);
+    return set.contains(scopedSessionKey(sessionKey2, ownerUin)) ||
+        (ownerUin != 0 && set.contains(sessionKey2));
   }
 
   /// 设置会话置顶。
-  Future<void> setPinned(String sessionKey2, bool on) =>
-      _setSessionFlag(SettingsKeys.pinnedSessions, sessionKey2, on);
+  Future<void> setPinned(
+    String sessionKey2,
+    bool on, {
+    int ownerUin = 0,
+  }) => _setSessionFlag(
+    SettingsKeys.pinnedSessions,
+    scopedSessionKey(sessionKey2, ownerUin),
+    on,
+  );
 
   // ── 好友备注 / 上线通知（本地，按 uin）─────────────────────────────────
 
-  /// 好友备注名（无则 null）。
-  Future<String?> friendNote(int uin) async {
-    final v = await getString('friend_note_$uin');
+  /// 当前账号的全部免打扰会话（已去掉账号前缀，返回裸 sessionKey）。
+  Future<Set<String>> mutedSessions({int ownerUin = 0}) async {
+    final all = await _sessionFlagSet(SettingsKeys.mutedSessions);
+    final scope = ownerUin == 0 ? null : 'u$ownerUin:';
+    return {
+      for (final k in all)
+        if (ownerUin == 0 || (k.startsWith(scope!) || !_hasScope(k)))
+          ownerUin != 0 && k.startsWith(scope!) ? k.substring(scope.length) : k,
+    };
+  }
+
+  /// 当前账号的全部置顶会话（裸 sessionKey）。
+  Future<Set<String>> pinnedSessions({int ownerUin = 0}) async {
+    final all = await _sessionFlagSet(SettingsKeys.pinnedSessions);
+    final scope = ownerUin == 0 ? null : 'u$ownerUin:';
+    return {
+      for (final k in all)
+        if (ownerUin == 0 || (k.startsWith(scope!) || !_hasScope(k)))
+          ownerUin != 0 && k.startsWith(scope!) ? k.substring(scope.length) : k,
+    };
+  }
+
+  /// 当前账号的全部好友备注：uin → note。
+  Future<Map<int, String>> friendNotes({int ownerUin = 0}) async {
+    final rows = await _db.allSettings();
+    final scoped = <int, String>{};
+    final legacy = <int, String>{};
+    for (final r in rows) {
+      if (r.key.startsWith('friend_note_')) {
+        final parts = r.key.substring('friend_note_'.length).split('_');
+        if (parts.length == 1) {
+          final uin = int.tryParse(parts[0]);
+          if (uin != null) legacy[uin] = r.value;
+        } else if (parts.length == 2) {
+          final owner = int.tryParse(parts[0]);
+          final uin = int.tryParse(parts[1]);
+          if (owner == ownerUin && uin != null) scoped[uin] = r.value;
+        }
+      }
+    }
+    // 新键优先，旧键兜底（兼容升级前的数据）。
+    return {...legacy, ...scoped};
+  }
+
+  /// 好友备注名（无则 null）。[ownerUin] 非 0 时按账号隔离，兼容旧键。
+  Future<String?> friendNote(int uin, {int ownerUin = 0}) async {
+    final v = await getString(_noteKey(uin, ownerUin));
+    if ((v == null || v.isEmpty) && ownerUin != 0) {
+      final legacy = await getString('friend_note_$uin');
+      return (legacy == null || legacy.isEmpty) ? null : legacy;
+    }
     return (v == null || v.isEmpty) ? null : v;
   }
 
+  static String _noteKey(int uin, int ownerUin) =>
+      ownerUin == 0 ? 'friend_note_$uin' : 'friend_note_${ownerUin}_$uin';
+
   /// 设置好友备注名（空白则清除）。
-  Future<void> setFriendNote(int uin, String note) async {
+  Future<void> setFriendNote(
+    int uin,
+    String note, {
+    int ownerUin = 0,
+  }) async {
+    final key = _noteKey(uin, ownerUin);
     final t = note.trim();
     if (t.isEmpty) {
-      await _db.clearSetting('friend_note_$uin');
+      await _db.clearSetting(key);
     } else {
-      await setString('friend_note_$uin', t);
+      await setString(key, t);
     }
   }
 

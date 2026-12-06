@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart'
     show Clipboard, ClipboardData, HapticFeedback;
+import 'package:flutter/foundation.dart' show compute;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_chat_core/flutter_chat_core.dart';
 import 'package:flutter_chat_ui/flutter_chat_ui.dart';
@@ -32,9 +33,12 @@ import '../core/models/clipboard_image.dart'
 import '../core/models/nickname.dart' show plainNickname;
 import '../core/models/session_key.dart' show sessionKeyOf;
 import '../core/services/chat_service.dart';
+import '../core/services/chat_image_prep.dart'
+    show PreparedImage, prepareChatImage;
 import '../core/services/chat_image.dart'
     show
         kVoiceCarrierExt,
+        kImagePlaceholderText,
         buildImageShareExtend,
         uploadChatImage,
         uploadChatMedia;
@@ -873,9 +877,16 @@ class _ChatPageState extends ConsumerState<ChatPage>
         ref.watch(sessionListProvider).asData?.value.sessions ??
         const <ChatSession>[];
     final scheme = Theme.of(context).colorScheme;
-    final displayName = widget.name.isEmpty
+    final baseName = widget.name.isEmpty
         ? (widget.type == ChatSessionType.group ? l10nOf(context)?.chatGroup ?? '群' : l10nOf(context)?.commonFriend ?? '好友')
         : widget.name;
+    // 好友备注优先（会话列表/通知标题与这里共用同一份偏好）。
+    final displayName = widget.type == ChatSessionType.friend
+        ? ref.watch(sessionPrefsProvider).displayName(
+            widget.sessionId,
+            baseName,
+          )
+        : baseName;
     _scheduleUnreadResolve();
 
     return Column(
@@ -1490,10 +1501,16 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (auth == null) return;
     setState(() => _imageSending = true);
     try {
+      // 本地先缩到长边 1920 并重编码（顺带去掉 EXIF/GPS）；解码放在后台
+      // isolate，避免大图在 UI isolate 上卡帧。
+      final prepared = await compute(
+        _prepareImageInIsolate,
+        (bytes: bytes, fileName: fileName),
+      );
       final url = await uploadChatImage(
         ProfileClient(uin: auth.uin, s2: auth.s2, s2t: auth.s2t),
-        bytes: bytes,
-        fileName: fileName,
+        bytes: prepared.bytes,
+        fileName: '${_imageStem(fileName)}.${prepared.extension}',
       );
       if (!mounted) return;
       if (url == null) {
@@ -1518,7 +1535,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
         service.addLocalMessage(
           widget.type,
           widget.sessionId,
-          '[图片]',
+          kImagePlaceholderText,
           isSuccess: false,
           extendData: extend,
         );
@@ -1526,7 +1543,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
           _outbox.enqueue(
             type: widget.type,
             sessionId: widget.sessionId,
-            text: '[图片]',
+            text: kImagePlaceholderText,
             extendData: extend,
             msgType: 4,
           ),
@@ -2015,4 +2032,16 @@ class _ChatPageState extends ConsumerState<ChatPage>
     if (picked.isEmpty) return;
     await _deleteLocal(picked);
   }
+}
+
+/// [compute] 的入口：必须是顶层函数（跨 isolate 只能传可发送的值）。
+PreparedImage _prepareImageInIsolate(
+  ({Uint8List bytes, String fileName}) input,
+) => prepareChatImage(input.bytes, fileName: input.fileName);
+
+/// 去掉扩展名：重编码后扩展名由 [PreparedImage] 决定。
+String _imageStem(String fileName) {
+  final dot = fileName.lastIndexOf('.');
+  final stem = dot <= 0 ? fileName : fileName.substring(0, dot);
+  return stem.isEmpty ? 'image' : stem;
 }

@@ -7,7 +7,7 @@
 /// 而它是消费式读取 —— 一次重连就是 20 次请求，且撞上网关的账号排队。
 library;
 
-import '../../models/messages.dart' show ChatSession;
+import '../../models/messages.dart' show ChatSession, ChatSessionType;
 
 /// 掉线窗口的宽限：推送到达时间可能略晚于本地记录的 lastMessage 时间。
 const Duration kReconnectHistoryGrace = Duration(seconds: 60);
@@ -32,7 +32,18 @@ const int kReconnectHistoryBatch = 5;
 List<int> reconnectHistoryTargets(
   Iterable<ChatSession> sessions,
   DateTime? droppedAt,
-) {
+) => _pickTargets(sessions.where((s) => s.type == ChatSessionType.friend), droppedAt);
+
+/// 重连时需要补拉历史的**群**会话 id（与好友同一口径：未读 / 掉线窗口 / 兜底）。
+///
+/// 群历史只有进群时用 `send_cache_msg` 拉最近若干条；掉线期间的群消息在重连后
+/// 不会自动补，得等用户手动进群才看得到。
+List<int> reconnectGroupHistoryTargets(
+  Iterable<ChatSession> sessions,
+  DateTime? droppedAt,
+) => _pickTargets(sessions.where((s) => s.type == ChatSessionType.group), droppedAt);
+
+List<int> _pickTargets(Iterable<ChatSession> sessions, DateTime? droppedAt) {
   final withMessage = sessions.where((s) => s.lastMessage != null).toList()
     ..sort(
       (a, b) => (b.lastMessage?.time ?? 0).compareTo(a.lastMessage?.time ?? 0),

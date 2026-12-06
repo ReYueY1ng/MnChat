@@ -137,8 +137,10 @@ class _SessionListPageState extends ConsumerState<SessionListPage> {
   Widget build(BuildContext context) {
     final active = ref.watch(activeSessionProvider);
     final sortMode = ref.watch(sessionSortModeProvider);
+    final prefs = ref.watch(sessionPrefsProvider);
     final theme = Theme.of(context);
     final sessions = widget.sessions;
+    String keyOf(ChatSession s) => SettingsKeys.sessionKey(s.type.name, s.id);
 
     // 与 HomeShell 一致（同一个 `usesRailLayout`）：出侧栏时账号入口在侧栏，
     // AppBar 不再重复展示。以前这里用「横屏 && ≥800」自行判定，与主壳的
@@ -146,7 +148,7 @@ class _SessionListPageState extends ConsumerState<SessionListPage> {
     // 同时出现侧栏头像和 AppBar 头像两个账号入口。
     final railLayout = usesRailLayout(MediaQuery.sizeOf(context).width);
 
-    // 过滤：已移除 → 搜索（昵称 / 迷你号 / 群名）
+    // 过滤：已移除 → 搜索（昵称 / 备注 / 迷你号 / 群名）
     final filtered = sessions.where((s) {
       if (_removedSessionKeys.contains(
         SettingsKeys.sessionKey(s.type.name, s.id),
@@ -155,15 +157,27 @@ class _SessionListPageState extends ConsumerState<SessionListPage> {
       }
       if (_search.isEmpty) return true;
       final q = _search.toLowerCase();
-      return s.name.toLowerCase().contains(q) || '${s.id}'.contains(q);
+      final name = s.type == ChatSessionType.friend
+          ? prefs.displayName(s.id, s.name)
+          : s.name;
+      return name.toLowerCase().contains(q) || '${s.id}'.contains(q);
     }).toList();
 
-    // 排序（time 模式对齐游戏：未读优先 → 最后消息时间倒序）
+    // 排序：置顶永远在最前（置顶内部再按当前排序方式），其余按各自规则。
     final sorted = [...filtered]
-      ..sort(
-        (a, b) => switch (sortMode) {
-          SessionSortMode.name => a.name.toLowerCase().compareTo(
-            b.name.toLowerCase(),
+      ..sort((a, b) {
+        final ap = prefs.isPinned(keyOf(a)) ? 0 : 1;
+        final bp = prefs.isPinned(keyOf(b)) ? 0 : 1;
+        if (ap != bp) return ap.compareTo(bp);
+        final aName = a.type == ChatSessionType.friend
+            ? prefs.displayName(a.id, a.name)
+            : a.name;
+        final bName = b.type == ChatSessionType.friend
+            ? prefs.displayName(b.id, b.name)
+            : b.name;
+        return switch (sortMode) {
+          SessionSortMode.name => aName.toLowerCase().compareTo(
+            bName.toLowerCase(),
           ),
           SessionSortMode.unread => b.unreadCount.compareTo(a.unreadCount),
           SessionSortMode.time => () {
@@ -175,8 +189,8 @@ class _SessionListPageState extends ConsumerState<SessionListPage> {
               a.lastMessage?.time ?? 0,
             );
           }(),
-        },
-      );
+        };
+      });
 
     return Scaffold(
       appBar: AppBar(
@@ -394,6 +408,13 @@ class _SessionTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final prefs = ref.watch(sessionPrefsProvider);
+    final sessionKey = SettingsKeys.sessionKey(session.type.name, session.id);
+    final muted = prefs.isMuted(sessionKey);
+    final pinned = prefs.isPinned(sessionKey);
+    final displayName = session.type == ChatSessionType.friend
+        ? prefs.displayName(session.id, session.name)
+        : session.name;
     final last = session.lastMessage;
     final timeText = last != null ? _fmtTime(last.time) : '';
 
@@ -457,13 +478,33 @@ class _SessionTile extends ConsumerWidget {
       title: LayoutBuilder(
         builder: (context, titleConstraints) => Row(
           children: [
+            if (pinned)
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Icon(
+                  Icons.push_pin,
+                  key: const ValueKey<String>('session_pin_icon'),
+                  size: 14,
+                  color: theme.colorScheme.primary,
+                ),
+              ),
             Flexible(
               child: RichTextView(
-                session.name,
+                displayName,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
+            if (muted)
+              Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: Icon(
+                  Icons.notifications_off_outlined,
+                  key: const ValueKey<String>('session_mute_icon'),
+                  size: 14,
+                  color: theme.colorScheme.outline,
+                ),
+              ),
             // 与好友页同样：徽标宽度受限 + 内部降级，昵称优先。
             if (isFriend) ...[
               const SizedBox(width: AppSpacing.xs),

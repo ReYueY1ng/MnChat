@@ -3460,4 +3460,38 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chatImageReadFailed => 'Failed to read the image';
+
+  @override
+  String get notificationFriendOnline => 'Friend online';
+
+  @override
+  String notificationFriendOnlineBody(Object name) {
+    return '$name is now online';
+  }
+
+  @override
+  String get notificationGroupNew => 'New group message';
+
+  @override
+  String get notificationNewMessage => 'New message';
+
+  @override
+  String get notificationMnChatNew => 'MnChat · New message';
+
+  @override
+  String get notificationOneNew => 'You have a new message';
+
+  @override
+  String get notificationGroupPrefix => 'Group';
+
+  @override
+  String dataImportSummaryWithExtras(
+    Object p1,
+    Object p2,
+    Object p3,
+    Object p4,
+    Object p5,
+  ) {
+    return 'Imported $p1 messages, $p2 sessions, $p3 friends, $p4 favorites/deletions, $p5 pending sends';
+  }
 }

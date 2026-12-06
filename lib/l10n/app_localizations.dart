@@ -5900,6 +5900,60 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'读取图片失败'**
   String get chatImageReadFailed;
+
+  /// No description provided for @notificationFriendOnline.
+  ///
+  /// In zh, this message translates to:
+  /// **'好友上线'**
+  String get notificationFriendOnline;
+
+  /// No description provided for @notificationFriendOnlineBody.
+  ///
+  /// In zh, this message translates to:
+  /// **'你的好友「{name}」上线了'**
+  String notificationFriendOnlineBody(Object name);
+
+  /// No description provided for @notificationGroupNew.
+  ///
+  /// In zh, this message translates to:
+  /// **'群聊新消息'**
+  String get notificationGroupNew;
+
+  /// No description provided for @notificationNewMessage.
+  ///
+  /// In zh, this message translates to:
+  /// **'新消息'**
+  String get notificationNewMessage;
+
+  /// No description provided for @notificationMnChatNew.
+  ///
+  /// In zh, this message translates to:
+  /// **'MnChat · 新消息'**
+  String get notificationMnChatNew;
+
+  /// No description provided for @notificationOneNew.
+  ///
+  /// In zh, this message translates to:
+  /// **'你有一条新消息'**
+  String get notificationOneNew;
+
+  /// No description provided for @notificationGroupPrefix.
+  ///
+  /// In zh, this message translates to:
+  /// **'群聊'**
+  String get notificationGroupPrefix;
+
+  /// No description provided for @dataImportSummaryWithExtras.
+  ///
+  /// In zh, this message translates to:
+  /// **'导入完成：消息 {p1} 条，会话 {p2} 个，好友 {p3} 个，收藏/删除标记 {p4} 个，待发消息 {p5} 条'**
+  String dataImportSummaryWithExtras(
+    Object p1,
+    Object p2,
+    Object p3,
+    Object p4,
+    Object p5,
+  );
 }
 
 class _AppLocalizationsDelegate

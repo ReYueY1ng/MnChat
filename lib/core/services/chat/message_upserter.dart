@@ -1,3 +1,5 @@
+import '../../models/chat_envelope.dart'
+    show MnEnvelopeKind, envelopeFromExtendData, splitMnMessage;
 import '../../models/messages.dart';
 import 'message_store.dart';
 
@@ -42,6 +44,14 @@ class MessageUpserter {
   static bool sameMessage(ChatMessage a, ChatMessage b) =>
       a.uin == b.uin && a.time == b.time && a.text == b.text;
 
+  /// 「正在输入」是私有信封的临时信号（正文为空），不是一条消息。
+  ///
+  /// 它仍进内存缓存，供 [ChatBridge] 扫描并转成输入提示；但不加未读、不改
+  /// 「最后一条」、不落库 —— 否则后台收到对方打字会弹一条「新消息」通知 + 红点。
+  static bool _isTransient(ChatMessage m) =>
+      envelopeFromExtendData(decodeChatExtendData(m.extendData))?.kind ==
+          MnEnvelopeKind.typing ||
+      splitMnMessage(m.text).$2?.kind == MnEnvelopeKind.typing;
   /// 好友消息 upsert。
   void upsertFriend(int uin2, ChatMessage m) {
     final key = MessageStore.sessionKey(ChatSessionType.friend, uin2);
@@ -52,6 +62,10 @@ class MessageUpserter {
     list.add(m);
     if (list.length > friendMessageCap && !_isHistoryExpanded(key)) {
       list.removeRange(0, list.length - friendMessageCap);
+    }
+    if (_isTransient(m)) {
+      _emitEvent(ChatSessionType.friend, uin2, m);
+      return;
     }
 
     final existing = _friendSessions[uin2];
@@ -87,6 +101,10 @@ class MessageUpserter {
     list.add(m);
     if (list.length > groupMessageCap && !_isHistoryExpanded(key)) {
       list.removeRange(0, list.length - groupMessageCap);
+    }
+    if (_isTransient(m)) {
+      _emitEvent(ChatSessionType.group, groupId, m);
+      return;
     }
 
     final existing = _groupSessions[groupId];

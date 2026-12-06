@@ -30,7 +30,10 @@ import 'chat/profile_cache.dart';
 import 'chat/session_loader.dart';
 import 'chat/push_dispatcher.dart';
 import 'chat/reconnect_history.dart'
-    show kReconnectHistoryBatch, reconnectHistoryTargets;
+    show
+        kReconnectHistoryBatch,
+        reconnectGroupHistoryTargets,
+        reconnectHistoryTargets;
 import 'chatpush.dart';
 import 'friend.dart';
 import 'group.dart';
@@ -578,6 +581,20 @@ class ChatService {
             : targets.length;
         // 单个失败不阻断：requestFriendHistory 内部已吞掉异常。
         await Future.wait(targets.sublist(i, end).map(requestFriendHistory));
+      }
+      // 群历史与好友同口径补拉：群只有进群时才拉 send_cache_msg，掉线期间
+      // 的群消息不会自己回来。
+      final groupTargets = reconnectGroupHistoryTargets(
+        _groupSessions.values,
+        droppedAt,
+      );
+      for (var i = 0; i < groupTargets.length; i += kReconnectHistoryBatch) {
+        final end = (i + kReconnectHistoryBatch) < groupTargets.length
+            ? i + kReconnectHistoryBatch
+            : groupTargets.length;
+        await Future.wait(
+          groupTargets.sublist(i, end).map(requestGroupHistory),
+        );
       }
     } catch (e) {
       log.warn('refresh after reconnect failed: $e', tag: _logTag);

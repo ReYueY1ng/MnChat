@@ -3319,4 +3319,38 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get chatImageReadFailed => '读取图片失败';
+
+  @override
+  String get notificationFriendOnline => '好友上线';
+
+  @override
+  String notificationFriendOnlineBody(Object name) {
+    return '你的好友「$name」上线了';
+  }
+
+  @override
+  String get notificationGroupNew => '群聊新消息';
+
+  @override
+  String get notificationNewMessage => '新消息';
+
+  @override
+  String get notificationMnChatNew => 'MnChat · 新消息';
+
+  @override
+  String get notificationOneNew => '你有一条新消息';
+
+  @override
+  String get notificationGroupPrefix => '群聊';
+
+  @override
+  String dataImportSummaryWithExtras(
+    Object p1,
+    Object p2,
+    Object p3,
+    Object p4,
+    Object p5,
+  ) {
+    return '导入完成：消息 $p1 条，会话 $p2 个，好友 $p3 个，收藏/删除标记 $p4 个，待发消息 $p5 条';
+  }
 }

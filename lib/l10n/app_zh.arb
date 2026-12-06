@@ -979,5 +979,13 @@
   "settingsAboutUpdateDownloadFailed": "下载失败，请检查网络后重试",
   "chatDropImageHere": "松开以发送图片",
   "chatDropOnlyImages": "只支持拖入图片文件",
-  "chatImageReadFailed": "读取图片失败"
+  "chatImageReadFailed": "读取图片失败",
+  "notificationFriendOnline": "好友上线",
+  "notificationFriendOnlineBody": "你的好友「{name}」上线了",
+  "notificationGroupNew": "群聊新消息",
+  "notificationNewMessage": "新消息",
+  "notificationMnChatNew": "MnChat · 新消息",
+  "notificationOneNew": "你有一条新消息",
+  "notificationGroupPrefix": "群聊",
+  "dataImportSummaryWithExtras": "导入完成：消息 {p1} 条，会话 {p2} 个，好友 {p3} 个，收藏/删除标记 {p4} 个，待发消息 {p5} 条"
 }

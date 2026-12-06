@@ -7,7 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'app/deep_link_coordinator.dart' show DeepLinkCoordinator;
-import 'app/desktop_shell.dart' show initDesktopShell;
+import 'app/desktop_shell.dart'
+    show initDesktopShell, syncDesktopUnread;
 import 'core/models/deep_link.dart';
 import 'core/models/messages.dart';
 import 'core/models/mention.dart' show textMentions;
@@ -24,6 +25,7 @@ import 'core/storage/app_database.dart';
 import 'core/storage/settings_store.dart';
 import 'core/utils/log.dart';
 import 'core/utils/rotating_log.dart' show RotatingLogFile;
+import 'chat/message_adapter.dart' show isTransientSignal;
 import 'l10n/app_localizations.dart';
 import 'state/providers.dart';
 import 'ui/home_shell.dart' show MainShell;
@@ -289,6 +291,12 @@ class _MnChatAppState extends ConsumerState<MnChatApp>
       (prev, next) {
         final snap = next.asData?.value;
         if (snap == null) return;
+        // 桌面端：窗口标题/托盘提示带未读总数（移动端空操作）。
+        unawaited(
+          syncDesktopUnread(
+            snap.sessions.fold<int>(0, (a, s) => a + s.unreadCount),
+          ),
+        );
         final online = onlineFriendUins(snap.sessions);
         // 首次只记录基线，不提醒（刚启动时人人都是"新上线"）。
         final baseline = _onlineSeen.isEmpty && prev?.asData?.value == null;
@@ -350,17 +358,23 @@ class _MnChatAppState extends ConsumerState<MnChatApp>
     _notifySub = service.eventStream.listen((event) {
       // 通知开关即时生效
       if (!ref.read(notifyEnabledProvider)) return;
+      if (!mounted) return;
+      // 本地化表取一次（listener 跨异步的 context 使用必须受 mounted 保护）。
+      final l10n = _l10n(context);
       // 自己发的消息不通知
       if (event.message.uin == service.myUin) return;
+      // 「正在输入」是私有信封的临时信号，不是消息：不弹通知、不上通知栏。
+      if (isTransientSignal(event.message)) return;
       // 免打扰时段内不弹通知
       if (ref.read(dndEnabledProvider) &&
           ref.read(dndWindowProvider).contains(DateTime.now())) {
         return;
       }
+      final key = '${event.sessionType.name}_${event.sessionId}';
+      // 会话级免打扰：后台照样收、照样计数，但不弹系统通知。
+      if (ref.read(sessionPrefsProvider).isMuted(key)) return;
       // 前台不弹系统通知（UI 自己会展示）；inactive 不算后台
       if (!_isBackground) return;
-
-      final key = '${event.sessionType.name}_${event.sessionId}';
       final hide = ref.read(hideNotifyContentProvider);
       final raw = event.message.text;
       final isGroup = event.sessionType == ChatSessionType.group;
@@ -384,11 +398,13 @@ class _MnChatAppState extends ConsumerState<MnChatApp>
       svc.showMessage(
         MessageNotification(
           sessionKey: key,
-          title: hide ? 'MnChat · 新消息' : _sessionTitleOf(session, isGroup),
+          title: hide
+              ? l10n?.notificationMnChatNew ?? 'MnChat · 新消息'
+              : _sessionTitleOf(session, isGroup, l10n),
           text: hide
-              ? '你有一条新消息'
+              ? l10n?.notificationOneNew ?? '你有一条新消息'
               : (raw.isEmpty
-                    ? '新消息'
+                    ? l10n?.notificationNewMessage ?? '新消息'
                     : (raw.length > 30
                           ? '${raw.substring(0, 30)}…'
                           : raw)),
@@ -412,11 +428,31 @@ class _MnChatAppState extends ConsumerState<MnChatApp>
     return null;
   }
 
-  /// 通知标题：会话名（群聊加前缀）；取不到时退化为「新消息」。
-  String _sessionTitleOf(ChatSession? session, bool isGroup) {
-    final name = session?.name.trim() ?? '';
-    if (name.isEmpty) return isGroup ? '群聊新消息' : '新消息';
-    return isGroup ? '群聊 · $name' : name;
+  /// 通知标题：会话名（群聊加前缀，好友优先本地备注）；取不到时退化为「新消息」。
+  String _sessionTitleOf(
+    ChatSession? session,
+    bool isGroup,
+    AppLocalizations? l10n,
+  ) {
+    final raw = session?.name.trim() ?? '';
+    final name = session == null
+        ? raw
+        : ref.read(sessionDisplayNameProvider(session)).trim();
+    if (name.isEmpty) {
+      return isGroup
+          ? l10n?.notificationGroupNew ?? '群聊新消息'
+          : l10n?.notificationNewMessage ?? '新消息';
+    }
+    return isGroup ? '${l10n?.notificationGroupPrefix ?? '群聊'} · $name' : name;
+  }
+
+  /// 本地化表（delegate 未挂时返回 null，调用方用中文回退）。
+  AppLocalizations? _l10n(BuildContext context) {
+    try {
+      return AppLocalizations.of(context);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// 会话的本地头像图标（头像本体 type/id 有对应资源时）—— 通知大图标优先用它，

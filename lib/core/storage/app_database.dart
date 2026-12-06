@@ -299,6 +299,10 @@ class AppDatabase extends _$AppDatabase {
     return row?.value;
   }
 
+  /// 全部设置项（按 key 升序）。批量读取前缀键（好友备注等）用。
+  Future<List<SettingRecord>> allSettings() =>
+      (select(settingsTable)..orderBy([(t) => OrderingTerm.asc(t.key)])).get();
+
   /// 写入/覆盖设置项。
   Future<void> setSetting(String key, String value) async {
     await into(settingsTable).insertOnConflictUpdate(

@@ -60,9 +60,17 @@ Future<void> showSessionMenu(
   final errorColor = theme.colorScheme.error;
 
   final settings = ref.read(settingsProvider);
+  final prefsNotify = ref.read(sessionPrefsProvider);
+  final owner = ref.read(myUinProvider);
   final sessionKey2 = SettingsKeys.sessionKey(type.name, uin);
-  final pinned = await settings.isPinned(sessionKey2);
-  final muted = await settings.isMuted(sessionKey2);
+  // 偏好以 [sessionPrefsProvider] 为准（列表排序/通知闸门读同一份快照），
+  // 设置层只用于本次读取最新持久值（避免 provider 尚未加载完时显示旧态）。
+  final pinned =
+      prefsNotify.isPinned(sessionKey2) ||
+      await settings.isPinned(sessionKey2, ownerUin: owner);
+  final muted =
+      prefsNotify.isMuted(sessionKey2) ||
+      await settings.isMuted(sessionKey2, ownerUin: owner);
   final notifyOn = isFriend ? await settings.friendOnlineNotify(uin) : false;
   if (!context.mounted) return;
 
@@ -123,12 +131,16 @@ Future<void> showSessionMenu(
         _toast(context, notifyOn ? l10nOf(context)?.sessionMenuOnlineNotificationOff ?? '已关闭上线通知' : l10nOf(context)?.sessionMenuOnlineNotification ?? '已开启上线通知');
       }
     case _SessionMenuAction.pin:
-      await settings.setPinned(sessionKey2, !pinned);
+      await ref
+          .read(sessionPrefsProvider.notifier)
+          .setPinned(sessionKey2, !pinned);
       if (context.mounted) {
         _toast(context, pinned ? l10nOf(context)?.commonUnpinned ?? '已取消置顶' : l10nOf(context)?.commonPinned ?? '已置顶');
       }
     case _SessionMenuAction.mute:
-      await settings.setMuted(sessionKey2, !muted);
+      await ref
+          .read(sessionPrefsProvider.notifier)
+          .setMuted(sessionKey2, !muted);
       if (context.mounted) {
         _toast(context, muted ? l10nOf(context)?.sessionMenuDoDisturbOff ?? '已取消免打扰' : l10nOf(context)?.sessionMenuDoDisturb2 ?? '已开启免打扰');
       }
@@ -177,14 +189,15 @@ void _toast(BuildContext context, String message) {
   ).showSnackBar(SnackBar(content: Text(message)));
 }
 
-/// 备注编辑对话框：预填当前备注，确认后写入本地设置。
+/// 备注编辑对话框：预填当前备注，确认后写入本地设置与偏好 provider。
 Future<void> _editFriendNote(
   BuildContext context,
   WidgetRef ref,
   int uin,
 ) async {
   final settings = ref.read(settingsProvider);
-  final current = await settings.friendNote(uin);
+  final owner = ref.read(myUinProvider);
+  final current = await settings.friendNote(uin, ownerUin: owner);
   if (!context.mounted) return;
   final ctrl = TextEditingController(text: current ?? '');
   final ok = await showDialog<bool>(
@@ -213,7 +226,10 @@ Future<void> _editFriendNote(
     ),
   );
   if (ok == true) {
-    await settings.setFriendNote(uin, ctrl.text);
+    // provider 负责账号隔离写入 + 刷新显示名（会话列表/聊天标题立即生效）。
+    await ref
+        .read(sessionPrefsProvider.notifier)
+        .setNote(uin, ctrl.text);
     if (context.mounted) {
       _toast(context, l10nOf(context)?.sessionMenuNoteSaved ?? '备注已保存');
     }

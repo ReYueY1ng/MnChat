@@ -81,4 +81,39 @@ void main() {
       expect(targets, contains(41)); // 兜底（最近 3 个里的第一个）
     });
   });
+
+  group('reconnectGroupHistoryTargets', () {
+    ChatSession group(int id, {int unread = 0, int? lastTime}) => ChatSession(
+      id: id,
+      type: ChatSessionType.group,
+      name: '群 $id',
+      unreadCount: unread,
+      lastMessage: lastTime == null
+          ? null
+          : ChatMessage(uin: id, text: 'x', time: lastTime),
+    );
+
+    test('群掉线窗口内有消息 → 补拉；好友不混入群目标', () {
+      final targets = reconnectGroupHistoryTargets(<ChatSession>[
+        group(100, lastTime: 1700000000 - 30),
+        _session(7, unread: 3, lastTime: 1699000000), // 好友，应被排除
+      ], _droppedAt);
+      expect(targets, contains(100));
+      expect(targets, isNot(contains(7)));
+    });
+
+    test('群未读 > 0 一定补拉', () {
+      final targets = reconnectGroupHistoryTargets(<ChatSession>[
+        group(200, unread: 5, lastTime: 1699000000),
+      ], _droppedAt);
+      expect(targets, contains(200));
+    });
+
+    test('无消息的群不参与', () {
+      expect(
+        reconnectGroupHistoryTargets(<ChatSession>[group(300)], _droppedAt),
+        isEmpty,
+      );
+    });
+  });
 }

@@ -965,5 +965,13 @@
   "settingsAboutUpdateDownloadFailed": "Download failed; check your network and retry",
   "chatDropImageHere": "Drop to send the image",
   "chatDropOnlyImages": "Only image files can be dropped",
-  "chatImageReadFailed": "Failed to read the image"
+  "chatImageReadFailed": "Failed to read the image",
+  "notificationFriendOnline": "Friend online",
+  "notificationFriendOnlineBody": "{name} is now online",
+  "notificationGroupNew": "New group message",
+  "notificationNewMessage": "New message",
+  "notificationMnChatNew": "MnChat · New message",
+  "notificationOneNew": "You have a new message",
+  "notificationGroupPrefix": "Group",
+  "dataImportSummaryWithExtras": "Imported {p1} messages, {p2} sessions, {p3} friends, {p4} favorites/deletions, {p5} pending sends"
 }

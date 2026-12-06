@@ -130,3 +130,132 @@ final outboxSnapshotProvider = StreamProvider<OutboxSnapshot>((ref) async* {
   yield await service.snapshot();
   yield* service.changes;
 });
+
+// ── 会话本地偏好（免打扰 / 置顶 / 好友备注）────────────────────────────
+
+/// 会话本地偏好快照：免打扰、置顶与好友备注。
+///
+/// 同一份状态被三个地方读：会话列表的排序与图标、通知闸门（后台弹不弹、
+/// 未读加不加）、显示名解析。以前设置写进了 [SettingsStore] 但没有任何消费者，
+/// 菜单提示「已开启免打扰」而通知照弹。这里做成 provider 唯一来源。
+class SessionPrefs {
+  const SessionPrefs({
+    this.muted = const <String>{},
+    this.pinned = const <String>{},
+    this.notes = const <int, String>{},
+  });
+
+  /// 免打扰的会话 key（[SettingsKeys.sessionKey] 形态，已按当前账号过滤）。
+  final Set<String> muted;
+
+  /// 置顶的会话 key。
+  final Set<String> pinned;
+
+  /// 好友备注：uin → note。
+  final Map<int, String> notes;
+
+  bool isMuted(String sessionKey) => muted.contains(sessionKey);
+  bool isPinned(String sessionKey) => pinned.contains(sessionKey);
+
+  /// 有备注时用备注，否则返回 [fallback]（通常是会话原名）。
+  String displayName(int? uin, String fallback) {
+    if (uin == null) return fallback;
+    final note = notes[uin];
+    return (note == null || note.isEmpty) ? fallback : note;
+  }
+}
+
+/// 会话本地偏好（账号隔离；登录后按当前 uin 重新加载）。
+final sessionPrefsProvider =
+    NotifierProvider<SessionPrefsNotifier, SessionPrefs>(
+      SessionPrefsNotifier.new,
+    );
+
+class SessionPrefsNotifier extends Notifier<SessionPrefs> {
+  @override
+  SessionPrefs build() {
+    final owner = ref.watch(myUinProvider);
+    if (owner == 0) return const SessionPrefs();
+    unawaited(_load(owner));
+    return const SessionPrefs();
+  }
+
+  Future<void> _load(int owner) async {
+    final settings = ref.read(settingsProvider);
+    try {
+      final muted = await settings.mutedSessions(ownerUin: owner);
+      final pinned = await settings.pinnedSessions(ownerUin: owner);
+      final notes = await settings.friendNotes(ownerUin: owner);
+      if (!ref.mounted) return;
+      state = SessionPrefs(muted: muted, pinned: pinned, notes: notes);
+    } catch (e) {
+      log.warn('会话偏好加载失败: $e', tag: 'SessionPrefs');
+    }
+  }
+
+  Future<void> setMuted(String sessionKey, bool on) async {
+    final owner = ref.read(myUinProvider);
+    final next = {...state.muted};
+    if (on) {
+      next.add(sessionKey);
+    } else {
+      next.remove(sessionKey);
+    }
+    state = SessionPrefs(muted: next, pinned: state.pinned, notes: state.notes);
+    try {
+      await ref
+          .read(settingsProvider)
+          .setMuted(sessionKey, on, ownerUin: owner);
+    } catch (e) {
+      log.warn('免打扰持久化失败: $e', tag: 'SessionPrefs');
+    }
+  }
+
+  Future<void> setPinned(String sessionKey, bool on) async {
+    final owner = ref.read(myUinProvider);
+    final next = {...state.pinned};
+    if (on) {
+      next.add(sessionKey);
+    } else {
+      next.remove(sessionKey);
+    }
+    state = SessionPrefs(muted: state.muted, pinned: next, notes: state.notes);
+    try {
+      await ref
+          .read(settingsProvider)
+          .setPinned(sessionKey, on, ownerUin: owner);
+    } catch (e) {
+      log.warn('置顶持久化失败: $e', tag: 'SessionPrefs');
+    }
+  }
+
+  Future<void> setNote(int uin, String note) async {
+    final owner = ref.read(myUinProvider);
+    final next = {...state.notes};
+    if (note.trim().isEmpty) {
+      next.remove(uin);
+    } else {
+      next[uin] = note.trim();
+    }
+    state = SessionPrefs(muted: state.muted, pinned: state.pinned, notes: next);
+    try {
+      await ref
+          .read(settingsProvider)
+          .setFriendNote(uin, note, ownerUin: owner);
+    } catch (e) {
+      log.warn('备注持久化失败: $e', tag: 'SessionPrefs');
+    }
+  }
+}
+
+/// 会话显示名：好友有备注用备注，否则沿用会话名。
+///
+/// 单点实现，供会话列表 / 聊天标题 / 通知标题共用。
+final sessionDisplayNameProvider = Provider.family<String, ChatSession>((
+  ref,
+  s,
+) {
+  if (s.type != ChatSessionType.friend) return s.name;
+  final prefs = ref.watch(sessionPrefsProvider);
+  return prefs.displayName(s.id, s.name);
+});
