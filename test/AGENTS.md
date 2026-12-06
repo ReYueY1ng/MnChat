@@ -1,9 +1,9 @@
 # test/ — self-contained test suite
 
-Earned its own file at score 8 (132 files / 21,410 LOC → file count 3x, code ratio 2x, symbol density 2x, own convention 1x). The root states the test rule in one line; this is how a test here is actually written.
+Earned its own file at score 8 (145 files / 23,131 LOC → file count 3x, code ratio 2x, symbol density 2x, own convention 1x). The root states the test rule in one line; this is how a test here is actually written.
 
 ## OVERVIEW
-132 `*_test.dart`, flat: every test file is a standalone `void main()` that builds its own data, so any single file runs alone. Shared, stable **fixtures** live in `test/support/harness.dart` (`newTestDb`, `TestClock`, `TestHarness` for ProviderScope + theme + size mounting); business fakes stay in the file that uses them. Tests see the app only as `package:mnchat/...`; nothing in `lib/` imports `test/`.
+145 `*_test.dart`, flat: every test file is a standalone `void main()` that builds its own data, so any single file runs alone. Shared, stable **fixtures** live in `test/support/harness.dart` (`newTestDb`, `TestClock`, `TestHarness` for ProviderScope + theme + size mounting); business fakes stay in the file that uses them. Tests see the app only as `package:mnchat/...`; nothing in `lib/` imports `test/`.
 
 ## WHERE TO LOOK
 | Subject | Files |

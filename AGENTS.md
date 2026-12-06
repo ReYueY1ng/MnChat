@@ -12,12 +12,12 @@ MNChat — a Flutter/Dart cross-platform chat client (Mini World social app). Fl
 MNChat/
 ├── lib/main.dart         # entry; wires AppDatabase, SettingsStore, all service clients
 ├── lib/app/              # desktop shell + deep-link coordinators (tray/window size/links)
-├── lib/ui/               # MainShell + 37 *_page.dart libraries (89 files / ~30,500 LOC) + widgets/ + theme/
+├── lib/ui/               # MainShell + 37 *_page.dart libraries (90 files / ~30,400 LOC) + widgets/ + theme/
 ├── lib/core/             # framework leaf: net/, protocol/, utils/, services/ (+chat/), models/, storage/, crypto/
-├── lib/state/            # Riverpod graph: 7 files / 1,273 LOC / 56 providers; one import surface
-├── lib/chat/             # 2 files / 417 LOC; sessionKey adapter, forwards to core/models/session_key.dart
-├── test/                 # 143 test files / ~23,000 LOC + test/support/harness.dart (DB/clock/mount)
-├── tool/                 # 4 live-server Dart CLIs; emoji_anim/ Spine→webp pipeline; mitm/ capture addon
+├── lib/state/            # Riverpod graph: 7 files / 1,584 LOC / 67 provider declarations; one import surface
+├── lib/chat/             # 2 files / 559 LOC; sessionKey adapter, forwards to core/models/session_key.dart
+├── test/                 # 145 test files / ~23,100 LOC + test/support/harness.dart (DB/clock/mount)
+├── tool/                 # 5 live-server Dart CLIs; emoji_anim/ Spine→webp pipeline; mitm/ capture addon
 ├── assets/               # 5,226 webp (headframes, emoticon anim); every path declared in pubspec.yaml
 ├── design/logo/          # 5 SVGs, viewBox-scaled, brand fill #108850
 ├── android/ windows/ linux/  # platform shells; android holds the native MethodChannel bridge
@@ -35,7 +35,7 @@ MNChat/
 | Data models + parsers | lib/core/models/ | lenient: skip dirty data, never throw |
 | DB schema | lib/core/storage/ (Drift v11) | generated `app_database.g.dart` is committed; rebuild with `fvm dart run build_runner build` |
 | Crypto / signing | lib/core/crypto/ | sign chain (md5_sign), XXTEA, chatpush cipher, Lua encodings |
-| Riverpod graph | lib/state/providers.dart + 6 parts | 56 providers; imported by 66 files repo-wide (46 inside lib/) |
+| Riverpod graph | lib/state/providers.dart + 6 parts | 67 provider declarations; imported by 86 files repo-wide (51 inside lib/, 35 in test/) |
 | Theme tokens | lib/ui/theme/app_tokens.dart + app_theme.dart | AppSpacing/AppRadius/AppColors/AppSizes/AppSemanticColors; extend semantic colors, never raw `Color()`/magic spacing in pages |
 | Reusable UI widgets | lib/ui/widgets/ (26 modules / 7,785 LOC) | no barrel; consumers import per-file with `show` |
 | Chat message adapter | lib/chat/message_adapter.dart | `sessionKey` forwards to `models/session_key.dart` — the one definition |
@@ -43,7 +43,7 @@ MNChat/
 | Failed-send retry | lib/core/services/chat/outbox.dart | persisted outbox, backoff+jitter, flush on reconnect |
 | Diagnostics / logs | lib/core/services/diagnostics.dart + utils/rotating_log.dart | rotating log, crash hooks, export from About |
 | Android native bridge | android/.../MainActivity.kt + lib/core/services/native_bridge.dart | MethodChannel `mnchat/native`, 1:1 with the Dart side |
-| Acceptance / smoke tests | tool/*.dart | 4 live-server CLI scripts; creds from `MNC_UIN`/`MNC_PASSWD` env or local MNClient config |
+| Acceptance / smoke tests | tool/*.dart | 5 live-server CLI scripts; creds from `MNC_UIN`/`MNC_PASSWD` env or local MNClient config |
 
 ## CODE MAP
 | Symbol | Type | Location | Refs (hits / files) | Role |
@@ -97,7 +97,7 @@ MNChat/
 fvm flutter pub get                    # resolve deps (fvm-pinned Flutter 3.47.2 via .fvmrc)
 dart analyze --fatal-infos lib         # lib/ 基线：0 issue（info 也算失败）
 fvm flutter analyze --no-fatal-infos   # 全仓基线：0 error / 0 warning
-fvm flutter test                       # whole suite (143 files)
+fvm flutter test                       # whole suite (145 files)
 fvm dart run build_runner build        # regenerate app_database.g.dart after schema changes
 fvm flutter run -d linux               # or: fvm flutter build apk --release
 
@@ -109,8 +109,8 @@ fvm dart run tool/headless_chat_flow.dart   # also listen_push.dart, verify_send
 ```
 
 ## NOTES
-- Nested AGENTS.md (12) live at: `lib/core/`, `lib/core/{net,crypto,models,services,storage}/`, `lib/core/services/chat/`, `lib/state/`, `lib/ui/`, `lib/ui/{theme,widgets}/`, `test/`. `lib/core/services/` owns 33 HTTP clients + the chat/ WS subdirectory.
-- Biggest hotspots (library LOC, incl. all `part` files): `core/services/dynamics.dart` 2,155; `core/services/chat_service.dart` 1,421; `ui/chat_page.dart` 902 + 3 parts; `ui/profile_page.dart` 448 + 4 parts; `ui/mail_page.dart` 137 + 3 parts; `ui/friends_page.dart` 44 + 2 parts. `lib/state/providers.dart` is a 39-line `library;` + 6 parts (1,273 LOC total)
+- Nested AGENTS.md (13) live at: `lib/core/`, `lib/core/{net,crypto,models,services,storage}/`, `lib/core/services/chat/`, `lib/state/`, `lib/ui/`, `lib/ui/{theme,widgets}/`, `test/`. `lib/core/services/` is 42 Dart files; 20 of them build their own HTTP client via `createDio()`, exposing 25 distinct `*Client` classes.
+- Biggest hotspots (library LOC, incl. all `part` files): `core/services/chat_service.dart` 1,632; `ui/chat_page.dart` 2,047 + 4 parts; `core/services/dynamics.dart` 1,127 (models split out to `core/models/dynamics_models.dart`, 1,049); `ui/dynamics_detail_state.dart` 1,038; `ui/profile_page.dart` 450 + 4 parts; `ui/mail_page.dart` 140 + 3 parts; `ui/friends_page.dart` 45 + 2 parts. `lib/state/providers.dart` is a 43-line `library;` + 6 parts (1,584 LOC total, 67 provider declarations)
 - `sessionKeyOf` is defined exactly once, in `lib/core/models/session_key.dart`. `storage/chat_mapper.dart` imports + re-exports it, and `message_adapter.dart` / `message_store.dart` / `settings_store.dart` (`SettingsKeys.sessionKey`) / `home_shell.dart` all forward to it. It used to be 5 hand-copied string literals; do not reintroduce a copy — import the model instead (it pulls in no drift, no Flutter)
 - App-lifecycle ownership: the `keep-alive` service (`notificationServiceProvider`) and Android `ChatBackgroundService.kt` (foreground service) are started/stopped by Dart app-lifecycle callbacks, not MainShell; the service's start window must never call `stopService()`
 - Android build: `abiFilters = ["arm64-v8a"]` only; NDK pinned `28.2.13676358` (override `-Pmnchat.ndkVersion=<ver>`); `android.injected.testOnly=false` is pinned on purpose (an IDE-injected `true` makes the installer reject the build); `aapt2FromMavenOverride` + `enableResourceOptimizations=false` ship commented — uncomment for Termux/aarch64 local builds. Release signing via `android/key.properties` (template `key.properties.template`); a missing file falls back to the debug key; CI injects `ANDROID_KEYSTORE_BASE64`. Aliyun Maven mirrors in `settings.gradle.kts` + root `build.gradle.kts`; Java 17.
