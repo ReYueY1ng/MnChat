@@ -4,6 +4,7 @@
 /// 信息（[SettingsStore.saveAccountAvatar] / [cacheAccountAvatar]）。存储往返用真实
 /// 内存 Drift 库验证；登录链路用假 ChatService + 假资料客户端验证（不碰网络），
 /// 同时挡住「在 AuthNotifier 里读依赖 authProvider 的 provider」造成的循环依赖。
+library;
 import 'dart:convert';
 
 import 'package:dio/dio.dart';

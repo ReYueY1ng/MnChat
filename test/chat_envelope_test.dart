@@ -131,7 +131,7 @@ void main() {
     test('魔数不对 / 版本过高：退回原文', () {
       // 版本号高一位的合法结构：手工构造 8 位魔数 + 3 位版本 + 9 位长度
       String bitsToString(List<int> bits) =>
-          bits.map((b) => b == 0 ? '\u200B' : '\u200C').join() + '\uFEFF';
+          '${bits.map((b) => b == 0 ? '\u200B' : '\u200C').join()}\uFEFF';
       List<int> put(int value, int width) => [
         for (var i = width - 1; i >= 0; i--) (value >> i) & 1,
       ];
@@ -158,7 +158,8 @@ void main() {
         '正文',
         const MnEnvelope(MnEnvelopeKind.typing, <String, Object?>{}),
       );
-      final truncated = encoded.substring(0, encoded.length - 12) + '\u200D';
+      final stripped = encoded.substring(0, encoded.length - 12);
+      final truncated = '$stripped\u200D';
       final (visible, envelope) = splitMnMessage(truncated);
       expect(visible, truncated);
       expect(envelope, isNull);

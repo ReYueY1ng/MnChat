@@ -27,7 +27,7 @@
 
 - Flutter 3.47.2（FVM，见 `.fvmrc`）
 - Riverpod 3.x 状态管理
-- Drift 离线存储（SQLite，schema v11；消息幂等索引 + 发件箱）
+- Drift 离线存储（SQLite，schema v11；消息幂等索引 + 发件箱；备份含收藏/发件箱）
 - Dio + `web_socket_channel` 通信
 - `material_ui`（Flutter 官方从框架拆出的独立 Material 库）+ `flutter_chat_ui` 2.12.0
 
