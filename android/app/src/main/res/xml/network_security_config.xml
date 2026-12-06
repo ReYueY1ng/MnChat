@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  明文流量收窄到本客户端真实使用的域名。
+
+  背景：manifest 原来直接 usesCleartextTraffic="true"，等于对全互联网放开 http：
+  任何域名（包括攻击者的 CDN / 内网地址）都能以明文收发。协议本身确实有若干
+  纯 http 端点（WS 配置、图片 CDN、测试/私服 ChatPush），收不回来，但应当限定
+  到这些域名上。
+
+  规则：
+  - base-config 默认禁止明文（cleartextTrafficPermitted="false"）；
+  - 下面逐个域名放开，只覆盖客户端代码里真正拼过的 host。
+
+  新增 http 端点前，先在这里登记对应域名，否则请求会直接失败（这是预期行为）。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <!-- WS 心跳配置（kWsConfigUrl / backendWsConfig）与登录服务器端口池。 -->
+        <domain includeSubdomains="false">wskacchm.mini1.cn</domain>
+        <!-- 图片 CDN：http://map<node>.mini1.cn/...（chat_image.dart）。 -->
+        <domain includeSubdomains="true">mini1.cn</domain>
+        <domain includeSubdomains="true">miniworldgame.com</domain>
+        <domain includeSubdomains="true">miniworldplus.com</domain>
+        <!-- 版本检查静态站（HttpVersion）。 -->
+        <domain includeSubdomains="false">static-www.mini1.cn</domain>
+        <!-- ChatPush 测试/私服 LB（kChatpushLbUrls 里的裸 IP）。 -->
+        <domain includeSubdomains="false">120.24.64.132</domain>
+        <domain includeSubdomains="false">211.159.183.137</domain>
+        <!-- 本机回环（调试 / 本地代理）。 -->
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>

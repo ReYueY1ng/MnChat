@@ -75,6 +75,28 @@ class DeepLink {
       : 'DeepLink.page(${view?.name})';
 }
 
+/// 深链视频源是否允许进入播放页（纯函数，不做 IO）。
+///
+/// `mnchat://video?url=` 是 BROWSABLE 出口：任何网页/应用都能拼一个链诱导
+/// 应用去读任意本地路径或内网地址。这里只放行三类形态：
+/// - `http(s)://`（必须有 host）；
+/// - `file://`；
+/// - 无 scheme 的本地路径（由调用方再做存在性校验，见 `DeepLinkCoordinator`）。
+///
+/// `javascript:` / `data:` / `ftp:` 等一律拒绝。
+bool isAllowedVideoUri(String source) {
+  final s = source.trim();
+  if (s.isEmpty) return false;
+  final uri = Uri.tryParse(s);
+  if (uri == null) return false;
+  if (!uri.hasScheme) return true; // 裸本地路径
+  return switch (uri.scheme.toLowerCase()) {
+    'http' || 'https' => uri.host.isNotEmpty,
+    'file' => uri.path.isNotEmpty,
+    _ => false,
+  };
+}
+
 /// URI scheme。
 const String kDeepLinkScheme = 'mnchat';
 
@@ -130,10 +152,10 @@ DeepLink? parseDeepLink(String? url) {
       return const DeepLink.page(DeepLinkView.partners);
     case 'video':
     case 'play':
-      // `mnchat://video?url=…`（也认 `src`）；地址为空一律当脏数据丢弃。
+      // `mnchat://video?url=…`（也认 `src`）；地址为空或不可播放一律当脏数据丢弃。
       final src = (uri.queryParameters['url'] ?? uri.queryParameters['src'] ?? '')
           .trim();
-      if (src.isEmpty) return null;
+      if (src.isEmpty || !isAllowedVideoUri(src)) return null;
       return DeepLink.video(src);
     default:
       return null;

@@ -89,3 +89,26 @@ void main() {
     });
   });
 }
+
+/// 视频深链只接受可播放形态：http(s)、file: 与裸本地路径；脚本/数据/内网协议
+/// 一律拒绝（BROWSABLE 导出链不能成为任意读取入口）。
+void videoSourcePolicyTests() {
+  test('javascript/data/ftp 等协议一律拒绝', () {
+    for (final bad in [
+      'mnchat://video?url=javascript%3Aalert(1)',
+      'mnchat://video?url=data%3Avideo%2Fmp4%3Bbase64%2CAAAA',
+      'mnchat://video?url=ftp%3A%2F%2Fexample.com%2Fa.mp4',
+    ]) {
+      expect(parseDeepLink(bad), isNull, reason: bad);
+    }
+  });
+
+  test('http(s) 必须有 host，file: 与裸路径放行', () {
+    expect(parseDeepLink('mnchat://video?url=https%3A%2F%2Fa.b%2Fc.mp4'), isNotNull);
+    expect(parseDeepLink('mnchat://video?url=http%3A%2F%2F%2Fa.mp4'), isNull);
+    expect(parseDeepLink('mnchat://video?url=file%3A%2F%2F%2Ftmp%2Fa.mp4'), isNotNull);
+    expect(parseDeepLink('mnchat://video?url=%2Ftmp%2Fa.mp4'), isNotNull);
+  });
+
+  videoSourcePolicyTests();
+}

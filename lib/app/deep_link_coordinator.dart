@@ -5,6 +5,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io' show FileSystemEntity;
 
 import 'package:app_links/app_links.dart';
 import 'package:flutter/widgets.dart';
@@ -103,6 +104,12 @@ class DeepLinkCoordinator {
     }
     if (link.isVideo) {
       final source = link.videoUrl!;
+      // 本地路径（无 scheme / file:）必须是真实存在的普通文件：BROWSABLE
+      // 深链不能成为读任意路径的入口；不存在就静默丢弃（脏数据口径）。
+      if (!_localVideoExistsOrRemote(source)) {
+        log.warn('深链视频源不存在或不可读，已忽略', tag: _logTag);
+        return;
+      }
       _pushAfterFrame(link, () => VideoPlayerPage(source: source));
       return;
     }
@@ -116,6 +123,23 @@ class DeepLinkCoordinator {
         DeepLinkView.partners => const PartnersPage(),
       },
     );
+  }
+
+  /// 远程 http(s) 直接放行；本地路径 / file: 必须是存在的普通文件。
+  bool _localVideoExistsOrRemote(String source) {
+    final uri = Uri.tryParse(source.trim());
+    if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
+      return true;
+    }
+    try {
+      final path = (uri != null && uri.scheme == 'file')
+          ? uri.toFilePath()
+          : source;
+      if (path.contains('\u0000')) return false;
+      return FileSystemEntity.isFileSync(path);
+    } catch (_) {
+      return false;
+    }
   }
 
   void _pushAfterFrame(DeepLink link, Widget Function() builder) {
