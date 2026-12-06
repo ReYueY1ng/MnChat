@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mnchat/core/models/gift_catalog.dart';
 
@@ -204,6 +206,34 @@ void main() {
       final merged = mergeGiftNames(parseGiftCatalog(live), const {});
       expect(merged.byId(43028)!.displayName, '纸鹤');
       expect(merged.byId(43027)!.displayName, '棒棒糖');
+    });
+  });
+
+  /// 礼物图标：服务端 visual-cfg `items` 线上是 `{ items = { } }`，没有任何图标
+  /// 地址，所以图标必须是本地打包资源（2026-12-06 从客户端资源包导出）。
+  group('礼物图标资源', () {
+    test('路径按礼物 id 拼，且有对应打包资源', () async {
+      expect(giftIconAsset(43028), 'assets/gift_icons/43028.webp');
+      expect(hasGiftIcon(43028), isTrue);
+      // 真去读文件：改名/删图会在这里失败，而不是运行时才显示空白。
+      final data = await File(giftIconAsset(43028)).readAsBytes();
+      expect(data.length, greaterThan(0));
+    });
+
+    test('目录里每个有图标的 id 都有文件', () async {
+      for (final id in kGiftIconIds) {
+        expect(hasGiftIcon(id), isTrue);
+        expect(
+          await File(giftIconAsset(id)).exists(),
+          isTrue,
+          reason: '缺 assets/gift_icons/$id.webp',
+        );
+      }
+    });
+
+    test('未登记的 id 没有图标，调用方应退回通用图标', () {
+      expect(hasGiftIcon(99999), isFalse);
+      expect(kGiftIconIds, isNotEmpty);
     });
   });
 }

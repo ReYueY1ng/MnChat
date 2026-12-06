@@ -217,10 +217,20 @@ class _GiftPickerPanelState extends ConsumerState<GiftPickerPanel> {
       return Image.network(
         icon,
         fit: BoxFit.contain,
-        errorBuilder: (_, _, _) => _fallbackIcon(theme),
+        errorBuilder: (_, _, _) => _localOrFallback(theme, g.id),
       );
     }
-    return _fallbackIcon(theme);
+    return _localOrFallback(theme, g.id);
+  }
+
+  /// 本地打包图标优先（服务端 `items` 线上为空，网络图标基本拿不到）。
+  Widget _localOrFallback(ThemeData theme, int id) {
+    if (!hasGiftIcon(id)) return _fallbackIcon(theme);
+    return Image.asset(
+      giftIconAsset(id),
+      fit: BoxFit.contain,
+      errorBuilder: (_, _, _) => _fallbackIcon(theme),
+    );
   }
 
   Widget _fallbackIcon(ThemeData theme) => Icon(

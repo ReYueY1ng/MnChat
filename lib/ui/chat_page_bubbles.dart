@@ -275,6 +275,8 @@ class _RichMediaBubble extends ConsumerWidget {
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Center(
+                // 本地打包图标优先：服务端 visual-cfg `items` 线上是空表，
+                // 礼物图无法从网络取；图标已从客户端资源包导出到 assets。
                 child: icon != null && icon.startsWith('http')
                     ? Image.network(
                         icon,
@@ -282,9 +284,9 @@ class _RichMediaBubble extends ConsumerWidget {
                         height: 32,
                         fit: BoxFit.contain,
                         errorBuilder: (_, _, _) =>
-                            const Icon(Icons.card_giftcard, size: 22),
+                            _giftIconFallback(media.giftItemId),
                       )
-                    : const Icon(Icons.card_giftcard, size: 22),
+                    : _giftIconFallback(media.giftItemId),
               ),
             ),
             const SizedBox(width: AppSpacing.sm),
@@ -315,6 +317,18 @@ class _RichMediaBubble extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+
+  /// 礼物图：优先本地打包图标（服务端 `items` 线上为空，取不到网络图）。
+  Widget _giftIconFallback(int id) {
+    if (!hasGiftIcon(id)) return const Icon(Icons.card_giftcard, size: 22);
+    return Image.asset(
+      giftIconAsset(id),
+      width: 32,
+      height: 32,
+      fit: BoxFit.contain,
+      errorBuilder: (_, _, _) => const Icon(Icons.card_giftcard, size: 22),
     );
   }
 

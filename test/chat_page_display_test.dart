@@ -147,4 +147,42 @@ void main() {
     // 排空滚动 timer，避免 "Timer still pending"
     await tester.pumpAndSettle();
   });
+
+  /// 礼物消息（`extend_data` 带 `Type=SendFriendGift` + `itemid`）必须画成真实礼物图标。
+  ///
+  /// 服务端 visual-cfg `items` 线上是 `{ items = { } }`，没有任何图标地址，
+  /// 所以图标只能来自本地打包资源；以前这里一律是通用的 `Icons.card_giftcard`。
+  testWidgets('礼物卡渲染本地礼物图标（纸鹤 43028）', (tester) async {
+    final service = ChatService(db: null);
+    await tester.pumpWidget(harness(service));
+    await tester.pump();
+
+    // 真实礼物 extend_data：url_encode(base64(JSON))，字段形状同
+    // friendgiftdatamgr.lua 的 t_extendData（Type/itemid/num/addValue/src_name）。
+    const extend =
+        'eyJuaWNrbmFtZSI6IuiAgeeOiyIsIlR5cGUiOiJTZW5kRnJpZW5kR2lmdCIsIml0ZW1pZCI6NDMwMjgsIm51bSI6MSwiYWRkVmFsdWUiOjI1LCJzcmNfbmFtZSI6IuiAgeeOiyJ9';
+    service.addLocalMessage(
+      ChatSessionType.friend,
+      273640665,
+      '送出一个礼物',
+      extendData: extend,
+    );
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final assets = tester
+        .widgetList<Image>(find.byType(Image))
+        .map((w) => w.image)
+        .whereType<AssetImage>()
+        .map((a) => a.assetName)
+        .toList();
+    expect(
+      assets,
+      contains('assets/gift_icons/43028.webp'),
+      reason: '礼物卡应使用打包的礼物图标，而不是通用礼物字形',
+    );
+
+    await tester.pumpAndSettle();
+  });
 }

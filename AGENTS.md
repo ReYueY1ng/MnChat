@@ -88,6 +88,7 @@ MNChat/
 - Tray/window init happens after `runApp`, not awaited — avoids hot-restart hang
 - `player_home_page.dart` (23 lines) delegates to `ProfilePage(targetUin:)` — shared profile card is single source of truth for self/other views
 - Head frame assets: static `assets/headframes/<id>.webp`, animated `assets/headframes_anim/<id>.webp` (`kAnimatedFrameIds`); hardcoded, not themed
+- Gift icons: `assets/gift_icons/<itemId>.webp` (29 ids in `kGiftIconIds`, `giftIconAsset`/`hasGiftIcon` in `core/models/gift_catalog.dart`). Server visual-cfg `items` is `{ items = { } }` online, so there is NO icon URL to fetch - the images were decoded out of the client package (`resources/minigame/items/<id>.png`, CRN/BC3) and are bundled. Unlisted id falls back to generic `Icons.card_giftcard`.
 - `isCompactWidth` (shortestSide < 600) drives NavigationBar vs NavigationRail; `showFloatingPanel` switches to bottom sheet below 600dp
 - CI: `.github/workflows/` holds 3 **build-only** jobs — `build_apk.yml`, `build_linux.yml`, `build_windows.yml`; each `timeout-minutes: 45`, `concurrency.cancel-in-progress`, Flutter version read via `jq -r .flutter .fvmrc`. There is NO analyze/test job — analysis is a local/agent gate only
 

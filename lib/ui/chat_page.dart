@@ -19,8 +19,7 @@ import '../core/emoticon.dart' show ImfcEmojiImage;
 
 // 只取会话类型/会话模型：`messages.dart` 的 `ChatMessage` 与 flutter_chat_ui
 // 导出的消息组件同名，隐藏它以保证本文件里的 `ChatMessage` 指 UI 组件。
-import '../core/models/emoji_catalog.dart'
-    show ImfcEmoji, isDynamicEmojiHint, parseImfc;
+import '../core/models/emoji_catalog.dart'    show ImfcEmoji, isDynamicEmojiHint, parseImfc;
 import '../core/models/messages.dart'
     show
         ChatSession,
@@ -28,6 +27,7 @@ import '../core/models/messages.dart'
         decodeChatExtendData,
         emojiCodeForMessage;
 import '../core/models/chat_envelope.dart';
+import '../core/models/gift_catalog.dart' show giftIconAsset, hasGiftIcon;
 import '../core/models/clipboard_image.dart'
     show firstImagePath, imagePathsFromClipboard;
 import '../core/models/nickname.dart' show plainNickname;

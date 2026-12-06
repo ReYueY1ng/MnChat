@@ -12,6 +12,26 @@ library;
 
 import '../services/title_config.dart' show extractLuaBlock;
 
+/// 礼物图标资源路径：`assets/gift_icons/<id>.webp`（WebP）。
+///
+/// 图标取自客户端资源包 `resources/minigame/items/<id>.png`（128×128 纹理，
+/// CRN/BC3 编码），已批量解码转 webp 落地。服务端 visual-cfg `items` 那份线上是
+/// `{ items = { }}`，**没有任何图标地址**，所以图标只能在本地打包，不能指望下发。
+/// 传入的 [id] 是礼物道具 id（`RichMedia.giftItemId` / `GiftItem.id`）。
+String giftIconAsset(int id) => 'assets/gift_icons/$id.webp';
+
+/// 该礼物 id 是否有打包图标（没有则调用方退回通用礼物图标）。
+///
+/// `kGiftIconIds` 是 2026-12-06 从客户端资源包导出的全集（29 个 43xxx 礼物）。
+bool hasGiftIcon(int id) => kGiftIconIds.contains(id);
+
+/// 有打包图标的礼物 id 全集。新增礼物时同步 `assets/gift_icons/`。
+const Set<int> kGiftIconIds = {
+  43000, 43001, 43002, 43003, 43004, 43005, 43006, 43007, 43008, 43009,
+  43010, 43011, 43012, 43013, 43014, 43015, 43016, 43017, 43018, 43019,
+  43020, 43021, 43022, 43023, 43024, 43025, 43026, 43027, 43028,
+};
+
 /// 一个可赠送的礼物（`gift_cfg` 项）。
 class GiftItem {
   /// 道具 ID（也是 `give_gift` 的 `id`）。
