@@ -8,9 +8,9 @@ Framework layer of MNChat: HTTP/WS clients, data models, SQLite storage, signing
 ## STRUCTURE
 ```
 lib/core/
-├── services/        # 33 HTTP clients + WS chat pipeline, `chat/` subdir (own AGENTS.md)
+├── services/        # 42 Dart files (20 build HTTP clients via createDio); WS chat pipeline in `chat/` subdir (own AGENTS.md)
 ├── models/          # data classes + lenient parsers (own AGENTS.md)
-├── storage/         # Drift v9 schema + settings KV store (own AGENTS.md)
+├── storage/         # Drift v11 schema + settings KV store (own AGENTS.md)
 ├── crypto/          # signatures, XXTEA, encodings (own AGENTS.md)
 ├── net/             # endpoint config, Dio factory, msgpack, upload, dup-request monitor (own AGENTS.md)
 ├── protocol/        # lua_table.dart (340) — Lua-table/JSON hybrid response decoder
@@ -23,9 +23,9 @@ lib/core/
 ## WHERE TO LOOK
 | Task | Location |
 |------|----------|
-| Decode any HTTP response body | protocol/lua_table.dart → `decodeHttpResponse` (18 files), `decodeLuaTable`, `LuaTableDecodeError` |
+| Decode any HTTP response body | protocol/lua_table.dart → `decodeHttpResponse` (16 files), `decodeLuaTable`, `LuaTableDecodeError` |
 | Coalesce a repeated fetch | utils/request_cache.dart → `RequestCache.run(key, fetch)`（单飞 + TTL；`cacheable` 可让业务失败不进缓存） |
-| Shared log / redact secrets | utils/log.dart → `log`, `LogLevel`, `redactUrl` (16 files) |
+| Shared log / redact secrets | utils/log.dart → `log`, `LogLevel`, `redactUrl` (42 files import it) |
 | Emoticon sprite lookup | emoticon.dart → `EmoticonImage`, `ImfcEmojiImage`, `rectForCode` |
 | Emoji-code text rendering | chat_emoji.dart → `kChatEmoji`, `decodeEmojiCodes`, `emojiRepr` |
 | App version string | app_info.dart → `kAppVersion` |

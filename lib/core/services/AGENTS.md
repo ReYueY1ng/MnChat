@@ -1,6 +1,6 @@
 # lib/core/services
 
-**Score: 13** — 33 files / 14,456 LOC + the `chat/` subdir (own AGENTS.md); `ChatService` alone is referenced 93 times across 33 files, `PlayerProfile` across 27.
+**Score: 13** — 42 Dart files / 15,114 LOC + the `chat/` subdir (18 files / 3,132 LOC, own AGENTS.md); `ChatService` alone is referenced across 33 files, `PlayerProfile` across 27.
 
 ## OVERVIEW
 HTTP service clients plus the realtime chat pipeline. Every `/miniw/*` and `/server/*` request exits through `gateway.dart`.
@@ -9,20 +9,20 @@ HTTP service clients plus the realtime chat pipeline. Every `/miniw/*` and `/ser
 | Task | File |
 |------|------|
 | Build a signed /miniw/ URL | gateway.dart (181) — `GatewayClient`, `buildFriendRequestUrl`, `buildGroupUrl`, `buildMiniwParamMd5Url`, `decodeGatewayResponse`; all params incl. `cmd`/`msg` sign |
-| Chat I/O entry point | chat_service.dart (1,535) — composes chat/* collaborators (HistoryPager, GroupAdminOps, FriendAdminOps, …) and owns `SessionSnapshot` |
-| Feed / dynamics | dynamics.dart (2,155) — `DynamicsClient` + typed result models (`DynamicsAck`, `DynamicsTopic`, `DynamicsVoteInfo`, `DynamicsRedpointNotice`) |
-| Contacts | profile.dart (975, `ProfileClient`/`PlayerProfile`), partner.dart (860, `PartnerClient`), friend.dart (657, `FriendClient`), group.dart (403), family.dart (422) |
+| Chat I/O entry point | chat_service.dart (1,632) — composes chat/* collaborators (HistoryPager, GroupAdminOps, FriendAdminOps, …) and owns `SessionSnapshot` |
+| Feed / dynamics | dynamics.dart (1,127) — `DynamicsClient`; typed models moved to models/dynamics_models.dart (1,049): `DynamicsAck`, `DynamicsTopic`, `DynamicsVoteInfo`, `DynamicsRedpointNotice` |
+| Contacts | profile.dart (992, `ProfileClient`/`PlayerProfile`), partner.dart (860, `PartnerClient`), friend.dart (694, `FriendClient`), group.dart (402), family.dart (422) |
 | Own profile / home | player_home.dart (545), title_config.dart (406), social_sign.dart (325) |
-| Mail & notify | message_center.dart (672), msg_box.dart (683), notification_service.dart (334) |
+| Mail & notify | message_center.dart (672), msg_box.dart (683), notification_service.dart (374) |
 | Realtime push | chatpush.dart (446) → chat/push_dispatcher.dart |
-| Login | auth.dart (393) — `MiniAuth`, `LoginClient`, `MiniAuthError` |
+| Login | auth.dart (435) — `MiniAuth`, `LoginClient`, `MiniAuthError` |
 | Error surface | request_errors.dart (272) — `RequestErrorBus`, `RequestFailure`, `reportIfFailed`, `describeRequestCode` |
-| Desktop tray | tray_service.dart (305) → sni_tray.dart (hand-rolled D-Bus SNI) / sni_tray_stub.dart no-op fallback |
-| Image / media cache | image_disk_cache.dart (331), rich_media.dart (350), emoji_store.dart (357) |
+| Desktop tray | tray_service.dart (318) → sni_tray.dart (hand-rolled D-Bus SNI) / sni_tray_stub.dart no-op fallback |
+| Image / media cache | image_disk_cache.dart (330), rich_media.dart (350), emoji_store.dart (357) |
 
 ## CONVENTIONS
 - One `*Client` or `*Service` class per file with constructor-injected deps (`Dio? dio`, cache instances) for testability.
-- HTTP always through `../net/http_factory.dart` → `createDio()` (22 importing files), never `Dio()`.
+- HTTP always through `../net/http_factory.dart` → `createDio()` (20 files call it, 18 import the factory directly), never `Dio()`.
 - Response decode is layered: 14 files import `../protocol/lua_table.dart` and call `decodeHttpResponse`; `gateway.dart`'s `decodeGatewayResponse(text, url: …)` decodes JSON → LuaTable, and on `LuaTableDecodeError` reports to `RequestErrorBus` instead of silently returning `{}`.
 - Doc comments cite the ported Lua range, e.g. `friendservice.lua:947-1010`.
 - `dynamics.dart` is the pilot for typed returns: its methods hand back models, never `Map<String, Object?>` (lenient null/0/empty degradation still applies). The other clients still return raw maps — follow dynamics.dart when you touch them next.
