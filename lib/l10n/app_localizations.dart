@@ -1121,7 +1121,7 @@ abstract class AppLocalizations {
   /// No description provided for @chatNoImageFilePath.
   ///
   /// In zh, this message translates to:
-  /// **'剪贴板里没有图片文件路径'**
+  /// **'剪贴板里没有图片'**
   String get chatNoImageFilePath;
 
   /// No description provided for @chatNoMatchingMembers.
@@ -1195,6 +1195,24 @@ abstract class AppLocalizations {
   /// In zh, this message translates to:
   /// **'红包需在游戏内领取'**
   String get chatRedPacketsMustClaimed;
+
+  /// No description provided for @chatRedPacketTapToClaim.
+  ///
+  /// In zh, this message translates to:
+  /// **'点击领取'**
+  String get chatRedPacketTapToClaim;
+
+  /// No description provided for @chatRedPacketClaimed.
+  ///
+  /// In zh, this message translates to:
+  /// **'红包已领取'**
+  String get chatRedPacketClaimed;
+
+  /// No description provided for @chatRedPacketClaimFailed.
+  ///
+  /// In zh, this message translates to:
+  /// **'领取失败：{p1}'**
+  String chatRedPacketClaimFailed(Object p1);
 
   /// No description provided for @chatResent.
   ///

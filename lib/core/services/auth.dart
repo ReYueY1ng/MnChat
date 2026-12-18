@@ -291,9 +291,16 @@ class MainAccountConnection {
   final Map<int, Completer<List<dynamic>>> _pending = {};
   int _seq = 0;
 
+  /// 主连接推送（`account.on`）事件；红包等账号事件走这里。
+  final StreamController<AccountEvent> _events =
+      StreamController<AccountEvent>.broadcast();
+  final Set<int> _seenEventSeq = <int>{};
+
   /// RPC comm_param 字段（对齐游戏 remote_call）。
   final String _sceneId;
   final String _gameSessionId;
+
+  Stream<AccountEvent> get events => _events.stream;
 
   MainAccountConnection({this._sceneId = '0', this._gameSessionId = ''});
 
@@ -418,8 +425,32 @@ class MainAccountConnection {
         if (c != null && !c.isCompleted) c.complete(msg);
       }
     } else if (type == 11) {
-      // 推送（此处暂不处理）
+      _maybeEvent(msg);
+    } else if (type == 0) {
+      _maybeEvent(msg);
     }
+  }
+
+  /// `[0/11, service, 'on', seq, ts, [eventName, data]]` → [AccountEvent]。
+  void _maybeEvent(List<dynamic> msg) {
+    if (msg.length < 6 || msg[1] is! String || msg[2] != 'on') return;
+    final args = msg[5];
+    if (args is! List || args.isEmpty || args[0] is! String) return;
+    final seq = msg[3];
+    if (seq is num) {
+      final s = seq.toInt();
+      if (_seenEventSeq.contains(s)) return;
+      _seenEventSeq.add(s);
+      if (_seenEventSeq.length > 500) {
+        _seenEventSeq.remove(_seenEventSeq.first);
+      }
+    }
+    _events.add(
+      AccountEvent(
+        name: args[0].toString(),
+        data: args.length > 1 ? args[1] : null,
+      ),
+    );
   }
 
   void _onDone() {
@@ -431,5 +462,14 @@ class MainAccountConnection {
   Future<void> close() async {
     await _sub?.cancel();
     await _channel?.sink.close();
+    if (!_events.isClosed) await _events.close();
   }
+}
+
+/// 主账号连接推送事件。
+class AccountEvent {
+  const AccountEvent({required this.name, this.data});
+
+  final String name;
+  final Object? data;
 }

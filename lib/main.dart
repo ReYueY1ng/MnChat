@@ -8,7 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'app/deep_link_coordinator.dart' show DeepLinkCoordinator;
 import 'app/desktop_shell.dart'
-    show initDesktopShell, syncDesktopUnread;
+    show initDesktopShell, syncDesktopUnread, showDesktopWindow;
 import 'core/models/deep_link.dart';
 import 'core/models/messages.dart';
 import 'core/models/mention.dart' show textMentions;
@@ -118,6 +118,12 @@ class _MnChatAppState extends ConsumerState<MnChatApp>
   /// 通知上的「标记已读」订阅。
   StreamSubscription<String>? _readSub;
 
+  /// 通知内联回复订阅（Android RemoteInput）。
+  StreamSubscription<NotificationReply>? _replySub;
+
+  /// 冷启动时收到的、登录前还不能发送的通知回复。
+  final List<NotificationReply> _pendingReplies = <NotificationReply>[];
+
   /// 每个会话最近的若干条正文，供通知折叠面板展示。
   final Map<String, List<String>> _recentTexts = {};
 
@@ -144,6 +150,7 @@ class _MnChatAppState extends ConsumerState<MnChatApp>
     ref.listenManual(authProvider, (prev, next) {
       if (prev?.isLoggedIn == true && next.isLoggedIn == false && mounted) {
         if (_autoLoginAvailable) setState(() => _autoLoginAvailable = false);
+        _clearNotificationState();
       }
       // 登录成功：申请通知权限（Android 13+）并补开「登录前点击的通知」
       if (prev?.isLoggedIn != true && next.isLoggedIn) _afterLogin();
@@ -195,11 +202,13 @@ class _MnChatAppState extends ConsumerState<MnChatApp>
   Future<void> _initNotifications() async {
     final svc = ref.read(notificationServiceProvider);
     _notifications = svc;
+    // 先订阅再 init：冷启动时 pending 回复会在 init 里回放，晚订阅会丢。
+    _tapSub = svc.taps.listen(_openSessionFromKey);
+    _readSub = svc.readRequests.listen(_markReadFromKey);
+    _replySub = svc.replies.listen(_replyFromNotification);
     await svc.init();
     // 点击通知 → 打开对应会话（热启动）
-    _tapSub = svc.taps.listen(_openSessionFromKey);
     // 通知上的「标记已读」动作（目前只有 Linux 提供）
-    _readSub = svc.readRequests.listen(_markReadFromKey);
     // 冷启动：应用是被点击通知拉起来的 → 直接进那个会话
     final initial = await svc.initialTapSessionKey();
     if (initial != null && initial.isNotEmpty) _openSessionFromKey(initial);
@@ -216,6 +225,38 @@ class _MnChatAppState extends ConsumerState<MnChatApp>
       return;
     }
     ref.read(activeSessionProvider.notifier).open(parsed.type, parsed.id);
+    if (isDesktopPlatform) unawaited(showDesktopWindow());
+  }
+
+  /// 通知内联回复：直接发到对应会话（好友/群），成功后撤掉通知。
+  void _replyFromNotification(NotificationReply reply) {
+    final parsed = _parseSessionKey(reply.sessionKey);
+    if (parsed == null) return;
+    if (!mounted || !ref.read(authProvider).isLoggedIn) {
+      // 只有「正在自动登录」的冷启动才排队；已登出状态下的回复直接丢弃，
+      // 避免把内容发到下一个登录的账号。
+      if (_autoLoginAvailable) _pendingReplies.add(reply);
+      return;
+    }
+    unawaited(_sendNotificationReply(parsed, reply));
+  }
+
+  Future<void> _sendNotificationReply(
+    ({ChatSessionType type, int id}) parsed,
+    NotificationReply reply,
+  ) async {
+    final service = ref.read(chatServiceProvider);
+    try {
+      if (parsed.type == ChatSessionType.friend) {
+        await service.sendFriendMessage(parsed.id, reply.text);
+      } else {
+        await service.sendGroupMessage(parsed.id, reply.text);
+      }
+      service.addLocalMessage(parsed.type, parsed.id, reply.text);
+      await _notifications?.cancel(reply.sessionKey);
+    } catch (e) {
+      log.warn('通知回复发送失败: $e', tag: _logTag);
+    }
   }
 
   /// 通知上的「标记已读」→ 清掉该会话未读并撤掉通知。
@@ -241,6 +282,10 @@ class _MnChatAppState extends ConsumerState<MnChatApp>
 
   /// 登录成功后的通知相关动作：申请权限 + 补开「登录前点击的通知」。
   void _afterLogin() {
+    // 账号切换后，上一账号的会话预览与在线好友集合不能继续参与通知判断；
+    // 但登录前排队等待补开的目标（通知点击/内联回复）要保留到下面处理。
+    _recentTexts.clear();
+    _onlineSeen.clear();
     if (!_notifyPermissionAsked) {
       _notifyPermissionAsked = true;
       // Android 13+ 必须在运行时申请，否则系统静默丢弃所有通知
@@ -253,8 +298,21 @@ class _MnChatAppState extends ConsumerState<MnChatApp>
         (_) => _openSessionFromKey(pending),
       );
     }
+    // 登录前收到的通知回复（冷启动补发）现在可以发了。
+    for (final reply in _pendingReplies) {
+      _replyFromNotification(reply);
+    }
+    _pendingReplies.clear();
     // 登录前到的深链 / 快捷方式在这里补做。
     _links.apply();
+  }
+
+  /// 清空账号级的通知辅助状态（登出 / 换账号时调用）。
+  void _clearNotificationState() {
+    _recentTexts.clear();
+    _onlineSeen.clear();
+    _pendingTapSessionKey = null;
+    _pendingReplies.clear();
   }
 
   /// 是否处于「用户看不到界面」的状态。
@@ -484,6 +542,8 @@ class _MnChatAppState extends ConsumerState<MnChatApp>
     _tapSub = null;
     _readSub?.cancel();
     _readSub = null;
+    _replySub?.cancel();
+    _replySub = null;
     _links.dispose();
     _notifications?.dispose();
     _notifications = null;

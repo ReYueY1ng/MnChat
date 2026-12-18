@@ -39,12 +39,25 @@ class OfflineCache {
   /// 启动时每个会话恢复的条数：只取**最新**的这么多条。
   static const int kRestorePerSession = 200;
 
-  Future<void> load() async {
+  /// 已完整载入过哪个账号的离线缓存；同账号重复调用直接跳过。
+  int _loadedOwner = 0;
+
+  /// 登出/切换账号后允许重新载入。
+  void reset() => _loadedOwner = 0;
+
+  Future<void> load({int? ownerOverride}) async {
     final db = _getDb();
     if (db == null) return;
     try {
-      final owner = _getMyUin();
-      if (owner == 0) return;
+      final owner = ownerOverride ?? _getMyUin();
+      if (owner == 0 || owner == _loadedOwner) return;
+      if (_loadedOwner != 0) {
+        _friendSessions.clear();
+        _groupSessions.clear();
+        _contacts.clear();
+        _messagesCache.clear();
+        _historyCursors.clear();
+      }
       // v6→v7 迁移：把旧数据（ownerUin=0）收养到当前账号，避免升级丢历史
       await db.adoptOrphanData(owner);
       final sessionRows = await db.allSessions(owner);
@@ -169,6 +182,7 @@ class OfflineCache {
         if (s == null || s.lastMessage != null) return;
         target[id] = s.copyWith(lastMessage: msgs.last);
       });
+      _loadedOwner = owner;
       _emitSessionSnapshot();
     } catch (e) {
       log.warn('load offline cache failed: $e', tag: _logTag);

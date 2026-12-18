@@ -601,7 +601,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatNoEarlierChatHistory => 'No earlier chat history';
 
   @override
-  String get chatNoImageFilePath => 'No image file path in clipboard';
+  String get chatNoImageFilePath => 'No image in clipboard';
 
   @override
   String get chatNoMatchingMembers => 'No matching members';
@@ -641,6 +641,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chatRedPacketsMustClaimed => 'Red packets must be claimed in-game';
+
+  @override
+  String get chatRedPacketTapToClaim => 'Tap to claim';
+
+  @override
+  String get chatRedPacketClaimed => 'Red packet claimed';
+
+  @override
+  String chatRedPacketClaimFailed(Object p1) {
+    return 'Claim failed: $p1';
+  }
 
   @override
   String chatResent(Object sent) {

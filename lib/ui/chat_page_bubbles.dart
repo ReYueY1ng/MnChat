@@ -222,7 +222,7 @@ class _RichMediaBubble extends ConsumerWidget {
               ? _giftCard(context, ref, media, theme)
               : (media.isMap || media.isRoomInvite)
               ? _mapCard(context, media, theme)
-              : _card(context, media, theme),
+              : _card(context, ref, media, theme),
         ),
       ),
     );
@@ -448,7 +448,20 @@ class _RichMediaBubble extends ConsumerWidget {
     );
   }
 
-  Widget _card(BuildContext context, RichMedia media, ThemeData theme) {
+  Widget _card(
+    BuildContext context,
+    WidgetRef ref,
+    RichMedia media,
+    ThemeData theme,
+  ) {
+    final senderUin = int.tryParse(message.authorId) ?? 0;
+    final invite = media.isRedPacket
+        ? (ref.watch(redPacketInvitesProvider)[senderUin] ??
+              RedPacketInvite.fromPush({
+                ...media.raw,
+                if (media.raw['op_uin'] == null) 'op_uin': senderUin,
+              }))
+        : null;
     // 除图标+标题外是否有可展示的细节；没有则给一句兜底说明，避免空卡片。
     final hasDetail =
         media.name.isNotEmpty ||
@@ -466,9 +479,18 @@ class _RichMediaBubble extends ConsumerWidget {
                 : null)
           : media.isRedPacket
           ? () {
-              // 外部客户端无支付流，无法领取红包；仅提示。
-              ScaffoldMessenger.of(context)
-                  .showSnackBar(SnackBar(content: Text(l10nOf(context)?.chatRedPacketsMustClaimed ?? '红包需在游戏内领取')));
+              if (invite == null) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      l10nOf(context)?.chatRedPacketsMustClaimed ??
+                          '红包需在游戏内领取',
+                    ),
+                  ),
+                );
+                return;
+              }
+              unawaited(_claimRedPacket(context, ref, invite, media));
             }
           : media.isRoomInvite
           ? () {
@@ -589,6 +611,17 @@ class _RichMediaBubble extends ConsumerWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
+            if (media.isRedPacket)
+              Text(
+                invite == null
+                    ? (l10nOf(context)?.chatRedPacketsMustClaimed ??
+                          '红包需在游戏内领取')
+                    : (l10nOf(context)?.chatRedPacketTapToClaim ??
+                          '点击领取'),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.primary,
+                ),
+              ),
             if (!hasDetail)
               Text(
                 media.hint,
@@ -600,6 +633,39 @@ class _RichMediaBubble extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _claimRedPacket(
+    BuildContext context,
+    WidgetRef ref,
+    RedPacketInvite invite,
+    RichMedia media,
+  ) async {
+    final l10n = l10nOf(context);
+    try {
+      int? rawInt(Object? v) => v is num ? v.toInt() : int.tryParse('$v');
+      await ref.read(chatServiceProvider).grabRedPacket(
+        invite,
+        mapId: rawInt(media.raw['map_id']),
+        roomId: rawInt(media.raw['room_id']),
+      );
+      ref.read(redPacketInvitesProvider.notifier).take(invite.opUin);
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(l10n?.chatRedPacketClaimed ?? '红包已领取'),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            l10n?.chatRedPacketClaimFailed(e) ?? '领取失败: $e',
+          ),
+        ),
+      );
+    }
   }
 
   IconData _iconFor(RichMedia media) {

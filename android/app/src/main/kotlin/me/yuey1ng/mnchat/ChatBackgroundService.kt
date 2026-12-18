@@ -4,12 +4,17 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * 前台服务：应用退到后台时保持进程活跃（持续接收 ChatPush 推送），并承载消息通知。
@@ -42,6 +47,46 @@ class ChatBackgroundService : Service() {
 
         /** 通知点击时随 Intent 带回的会话 key（供 Dart 侧跳转到对应会话）。 */
         const val EXTRA_SESSION_KEY = "mnchat_session_key"
+
+        /** RemoteInput 的回复文本（系统写入 clipData）。 */
+        const val EXTRA_REPLY_TEXT = "mnchat_reply_text"
+
+        private const val REPLY_PREFS = "mnchat_reply_queue"
+
+        /** 待发回复入队；申请 channel 不在时落盘，下次启动由 Dart 拉取。 */
+        fun deliverReply(context: Context, sessionKey: String, text: String) {
+            if (MainActivity.deliverReply(sessionKey, text)) return
+            try {
+                val prefs = context.getSharedPreferences(REPLY_PREFS, Context.MODE_PRIVATE)
+                val arr = JSONArray(prefs.getString("pending", "[]"))
+                arr.put(JSONObject().put("sessionKey", sessionKey).put("text", text))
+                prefs.edit().putString("pending", arr.toString()).apply()
+            } catch (e: Exception) {
+                Log.w(TAG, "缓存待发回复失败: $e")
+            }
+        }
+
+        /** 取走所有待发回复（Dart 登录后调用）。 */
+        fun drainPendingReplies(context: Context): List<Map<String, String>> {
+            return try {
+                val prefs = context.getSharedPreferences(REPLY_PREFS, Context.MODE_PRIVATE)
+                val arr = JSONArray(prefs.getString("pending", "[]"))
+                val out = ArrayList<Map<String, String>>()
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val key = o.optString("sessionKey")
+                    val text = o.optString("text")
+                    if (key.isNotEmpty() && text.isNotEmpty()) {
+                        out.add(mapOf("sessionKey" to key, "text" to text))
+                    }
+                }
+                prefs.edit().remove("pending").apply()
+                out
+            } catch (e: Exception) {
+                Log.w(TAG, "读取待发回复失败: $e")
+                emptyList()
+            }
+        }
 
         private const val TAG = "MnChat"
 
@@ -320,6 +365,7 @@ class ChatBackgroundService : Service() {
                     .setGroup(GROUP_KEY)
                 if (icon != null) nb.setLargeIcon(icon)
                 launchPending(context, sessionKey, id)?.let { nb.setContentIntent(it) }
+                addReplyAction(context, nb, sessionKey, id)
                 nb.setStyle(messageStyle(title, lines, text))
                 nm.notify(id, nb.build())
                 synchronized(messageIds) { messageIds.add(id) }
@@ -327,6 +373,31 @@ class ChatBackgroundService : Service() {
                 postSummary(context, nm)
             } catch (e: Exception) {
                 Log.w(TAG, "弹出通知失败: $e")
+            }
+        }
+
+        /** 给通知挂上内联回复（RemoteInput）。 */
+        private fun addReplyAction(
+            context: Context,
+            nb: Notification.Builder,
+            sessionKey: String,
+            id: Int
+        ) {
+            try {
+                val intent = Intent(context, NotificationReplyReceiver::class.java)
+                    .setAction("me.yuey1ng.mnchat.action.REPLY")
+                    .putExtra(EXTRA_SESSION_KEY, sessionKey)
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                val pending = PendingIntent.getBroadcast(context, id, intent, flags)
+                val input = RemoteInput.Builder(EXTRA_REPLY_TEXT).setLabel("回复").build()
+                val action = Notification.Action.Builder(
+                    android.R.drawable.ic_menu_send,
+                    "回复",
+                    pending
+                ).addRemoteInput(input).build()
+                nb.addAction(action)
+            } catch (e: Exception) {
+                Log.w(TAG, "添加通知回复按钮失败: $e")
             }
         }
 

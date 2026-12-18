@@ -1,6 +1,6 @@
 # lib/core/services
 
-**Score: 13** — 42 Dart files / 15,114 LOC + the `chat/` subdir (18 files / 3,132 LOC, own AGENTS.md); `ChatService` alone is referenced across 33 files, `PlayerProfile` across 27.
+**Score: 13** — 42 Dart files / 15,479 LOC + the `chat/` subdir (19 files / 3,227 LOC, own AGENTS.md); `ChatService` alone is referenced across 33 files, `PlayerProfile` across 27.
 
 ## OVERVIEW
 HTTP service clients plus the realtime chat pipeline. Every `/miniw/*` and `/server/*` request exits through `gateway.dart`.

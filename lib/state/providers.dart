@@ -14,6 +14,7 @@ import '../core/models/account_inventory.dart' show AccountInventory;
 import '../core/models/friend_tag.dart' show FriendTag, parseFriendTagPool;
 import '../core/models/gift_catalog.dart' show GiftCatalog;
 import '../core/models/messages.dart';
+import '../core/models/red_packet.dart' show RedPacketInvite;
 import '../core/services/auth.dart';
 import '../core/services/chat_service.dart';
 import '../core/services/chat/message_marks.dart' show MessageMarksStore;

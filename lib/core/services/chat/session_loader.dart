@@ -52,7 +52,7 @@ class SessionLoader {
   _groupInfoFrom;
   final void Function() _emitSessionSnapshot;
   final void Function() _persistGroupNames;
-  final Future<void> Function() _offlineLoad;
+  final Future<void> Function({int? ownerOverride}) _offlineLoad;
   final Future<void> Function(int uin) _requestFriendHistory;
 
   static const String _logTag = 'SessionLoader';
@@ -97,10 +97,21 @@ class SessionLoader {
 
   // ── 加载 ────────────────────────────────────────────────────────────────
 
+  /// 登录开始时的本地预载：网络还没返回也能先显示缓存会话/好友。
+  Future<void> preload(int ownerUin) =>
+      _offlineLoad(ownerOverride: ownerUin);
+
   /// 启动引导：先离线恢复让 UI 立即有内容 → 加载会话 → 后台分批拉每个好友历史。
+  ///
+  /// 历史扫描不再 await：好友多时每个 `chat_query` 都可能等到超时，登录/首屏
+  /// 不该被它拖住；缓存与列表先上屏，历史在后台补齐。
   Future<void> bootstrap() async {
     await _offlineLoad();
     await loadAll();
+    unawaited(_sweepFriendHistories());
+  }
+
+  Future<void> _sweepFriendHistories() async {
     const batchSize = 5;
     for (var i = 0; i < _contacts.length; i += batchSize) {
       final end = (i + batchSize).clamp(0, _contacts.length);
@@ -297,9 +308,26 @@ class SessionLoader {
           ..clear()
           ..addAll(newInfos);
         _persistGroupNames();
+        await _persistGroupSessions();
       }
     } catch (e) {
       log.warn('query_user_groups failed: $e', tag: _logTag);
+    }
+  }
+
+  /// 把群会话（名称/图标/未读）写入 SQLite：无消息的群也能在离线首屏出现。
+  Future<void> _persistGroupSessions() async {
+    final db = _getDb();
+    final owner = _getMyUin();
+    if (db == null || owner == 0) return;
+    try {
+      for (final s in _groupSessions.values) {
+        await db.upsertSession(
+          chatSessionToCompanion(s, ownerUin: owner),
+        );
+      }
+    } catch (e) {
+      log.warn('persist group sessions failed: $e', tag: _logTag);
     }
   }
 

@@ -12,6 +12,7 @@ import '../models/account_inventory.dart' show AccountInventory;
 import '../models/chat_envelope.dart' show MnEnvelope, encodeMnExtendData;
 import '../models/emoji_catalog.dart' show ImfcEmoji, imfcInterCode, imfcMessageText;
 import '../models/messages.dart';
+import '../models/red_packet.dart' show RedPacketInvite;
 import '../models/session_key.dart' show sessionKeyOf;
 import '../net/config.dart' show kApiId, kCltVersion;
 import '../storage/app_database.dart';
@@ -29,6 +30,7 @@ import 'chat/offline_cache.dart';
 import 'chat/profile_cache.dart';
 import 'chat/session_loader.dart';
 import 'chat/push_dispatcher.dart';
+import 'chat/read_receipts.dart';
 import 'chat/reconnect_history.dart'
     show
         kReconnectHistoryBatch,
@@ -145,6 +147,17 @@ class ChatService {
 
   /// 历史分页器（游标/页缓存/按天窗口）。
   late final HistoryPager _history;
+
+  /// 已读回执合并缓冲与去抖定时器。
+  final ReadReceiptBuffer _readReceipts = ReadReceiptBuffer();
+  Timer? _readReceiptTimer;
+
+  /// 待领取红包（按发送者 uin 索引，供红包卡按钮取用）。
+  final Map<int, RedPacketInvite> _redPackets = <int, RedPacketInvite>{};
+  final StreamController<RedPacketInvite> _redPacketCtrl =
+      StreamController<RedPacketInvite>.broadcast();
+  StreamSubscription<AccountEvent>? _accountEventsSub;
+  Future<MainAccountConnection>? _mainConnecting;
 
   /// 历史分页每页条数。
   static const int kHistoryPageSize = HistoryPager.pageSize;
@@ -371,6 +384,25 @@ class ChatService {
   /// 本地加载了更早的历史（[loadOlderHistory]）时发的事件，用于让已打开的
   /// 聊天窗口把新插入的前缀上屏。不参与通知/未读。
   Stream<ChatEvent> get historyStream => _historyCtrl.stream;
+
+  /// 新到的红包邀请（主连接 `send_red_packet`）。
+  Stream<RedPacketInvite> get redPacketInvites => _redPacketCtrl.stream;
+
+  /// 某发送者当前待领取的红包；没有返回 null。
+  RedPacketInvite? redPacketFor(int uin) {
+    final invite = _redPackets[uin];
+    if (invite == null) return null;
+    if (invite.expiredAt(_now())) {
+      _redPackets.remove(uin);
+      return null;
+    }
+    return invite;
+  }
+
+  /// 当前所有待领取红包（provider 初始快照用）。
+  Map<int, RedPacketInvite> get pendingRedPackets =>
+      Map<int, RedPacketInvite>.unmodifiable(_redPackets);
+
   /// 会话快照流：**订阅时先回放当前状态**，再转发后续事件。
   ///
   /// [_sessionCtrl] 是 broadcast 流、没有回放缓冲；而 UI 侧 `MainShell` 要等
@@ -495,6 +527,8 @@ class ChatService {
   Future<MiniAuth> login({required int uin, required String password}) async {
     _setState(ChatServiceState.authenticating);
     try {
+      // 先把该账号上次的本地会话/好友/消息铺到内存：网络慢时首屏也有内容。
+      await _sessionLoader.preload(uin);
       var auth = await _login.login(uin: uin, passwd: password);
       // 用 jwt 换准确 s2/s2t（可选；login_v3 已返回 sign，心跳用于刷新）
       try {
@@ -542,6 +576,7 @@ class ChatService {
       _syncCommandClient();
       _setState(ChatServiceState.connected);
       await _connectChatPush();
+      unawaited(_listenAccountEvents(auth));
       await _sessionLoader.bootstrap();
       final uins = _contacts.map((c) => c.uin).toList();
       unawaited(
@@ -570,6 +605,8 @@ class ChatService {
   /// 20 次消费式读取，还撞网关的账号排队。现在按需挑
   /// （见 [reconnectHistoryTargets]）+ 每批 [kReconnectHistoryBatch] 个并发。
   Future<void> _refreshAfterReconnect(DateTime? droppedAt) async {
+    // 掉线期间标记的已读在连接恢复后补报。
+    if (!_readReceipts.isEmpty) unawaited(_flushReadReceipts());
     try {
       await loadSessions(); // 好友/群列表重新拉（query_friend_list 未读/关系）
       final uins = _contacts.map((c) => c.uin).toList();
@@ -1218,10 +1255,66 @@ class ChatService {
   Future<MainAccountConnection> _mainConnection(MiniAuth auth) async {
     final cached = _mainConn;
     if (cached != null) return cached;
-    final conn = MainAccountConnection();
-    await conn.connect(jwt: auth.jwt, uin: auth.uin);
-    _mainConn = conn;
-    return conn;
+    final inFlight = _mainConnecting;
+    if (inFlight != null) return inFlight;
+    final future = () async {
+      final conn = MainAccountConnection();
+      await conn.connect(jwt: auth.jwt, uin: auth.uin);
+      _mainConn = conn;
+      return conn;
+    }();
+    _mainConnecting = future;
+    try {
+      return await future;
+    } finally {
+      _mainConnecting = null;
+    }
+  }
+
+  /// 订阅主连接事件（红包等）。失败只影响红包提醒，不影响聊天。
+  Future<void> _listenAccountEvents(MiniAuth auth) async {
+    try {
+      final conn = await _mainConnection(auth);
+      await _accountEventsSub?.cancel();
+      _accountEventsSub = conn.events.listen(_onAccountEvent);
+    } catch (e) {
+      log.debug('main connection events unavailable: $e', tag: _logTag);
+    }
+  }
+
+  void _onAccountEvent(AccountEvent event) {
+    if (event.name != 'send_red_packet') return;
+    final raw = event.data;
+    if (raw is! Map) return;
+    final invite = RedPacketInvite.fromPush(raw.cast<String, Object?>());
+    if (invite == null || invite.expiredAt(_now())) return;
+    if (invite.opUin != 0) _redPackets[invite.opUin] = invite;
+    _redPacketCtrl.add(invite);
+  }
+
+  /// 领取红包；失败抛 [BusinessFailure]（UI 直接显示服务端原因）。
+  Future<Map<String, Object?>> grabRedPacket(
+    RedPacketInvite invite, {
+    int? mapId,
+    int? roomId,
+  }) async {
+    final client = _redPacket;
+    if (client == null) throw StateError('not logged in');
+    final resp = await client.grab(
+      rpIndex: invite.rpIndex,
+      redpocketType: invite.redpocketType,
+      mapId: mapId ?? invite.mapId,
+      roomId: roomId ?? invite.roomId,
+      familyId: invite.familyId,
+      teamId: invite.teamId,
+    );
+    if (!responseOk(resp)) {
+      final code = _firstStatusCode(resp) ?? -1;
+      final msg = resp['msg'] ?? resp['errmsg'] ?? 'grab_red_packet';
+      throw BusinessFailure(code, msg.toString());
+    }
+    _redPackets.remove(invite.opUin);
+    return resp;
   }
 
   /// 礼物卡的 extend_data：`url_encode(base64(JSON{Type:"SendFriendGift",...}))`。
@@ -1380,6 +1473,7 @@ class ChatService {
         ],
       );
       // 两种通道响应同形：[0, msglist]
+      if (_auth?.uin != auth.uin) return; // 期间已登出/换账号：丢弃迟到响应
       if (resp.length >= 2 && resp[1] is List) {
         _applyChatQueryResult(uin2, resp[1] as List);
       } else if (resp.isNotEmpty && resp[0] is List) {
@@ -1404,6 +1498,7 @@ class ChatService {
     if (group == null) return;
     try {
       final list = await group.sendCacheMsg(groupId);
+      if (_auth?.uin != group.uin) return; // 登出/换账号后丢弃迟到历史
       final msgs = list
           .map((m) => ChatMessage.fromGroupNotify(m, groupId: groupId))
           .toList();
@@ -1499,14 +1594,56 @@ class ChatService {
     final existing = sessionsMap[id];
     if (existing == null) return; // persistSession 对不存在的会话也是空操作
     final hadUnread = existing.unreadCount != 0;
+    final readAt = _now().millisecondsSinceEpoch ~/ 1000;
     sessionsMap[id] = existing.copyWith(
       unreadCount: 0,
-      lastReadTime: _now().millisecondsSinceEpoch ~/ 1000,
+      lastReadTime: readAt,
     );
     _store.persistSession(type, id);
+    if (type == ChatSessionType.friend) {
+      _readReceipts.markFriend(id, readAt);
+    } else {
+      _readReceipts.markGroup(id, readAt);
+    }
+    // 没连上时先积在缓冲里，等下次有连接再随批上报；也不要在测试里留下定时器。
+    if (_connection.conn != null) _scheduleReadReceipts();
     // 只在红点真的消掉时广播：进/出会话各调一次、回前台还会补一次，而会话快照
     // 会连带让依赖它的聚合 provider 重跑 —— 没有变化就不为空转发买单。
     if (hadUnread) _emitSessionSnapshot();
+  }
+
+  /// 合并短时间内的已读变化，一次请求上报（好友/群各自的接口）。
+  void _scheduleReadReceipts() {
+    _readReceiptTimer?.cancel();
+    _readReceiptTimer = Timer(const Duration(milliseconds: 800), () {
+      unawaited(_flushReadReceipts());
+    });
+  }
+
+  Future<void> _flushReadReceipts() async {
+    final batch = _readReceipts.drain();
+    if (batch.friends.isNotEmpty) {
+      final conn = _connection.conn;
+      if (conn != null) {
+        try {
+          await conn.sendRpc(
+            'buddysvr',
+            'friend_check_newchat',
+            [batch.friends],
+            timeout: const Duration(seconds: 8),
+          );
+        } catch (e) {
+          log.debug('report friend read failed: $e', tag: _logTag);
+        }
+      }
+    }
+    if (batch.groups.isNotEmpty) {
+      try {
+        await _group?.groupRedDotInfo(batch.groups);
+      } catch (e) {
+        log.debug('report group read failed: $e', tag: _logTag);
+      }
+    }
   }
 
   // ── 个人资料 ──────────────────────────────────────────────────────────
@@ -1606,7 +1743,14 @@ class ChatService {
     _history.expanded.clear();
     _groupInfos.clear();
     _dispatcher.clear();
+    _accountEventsSub?.cancel();
+    _accountEventsSub = null;
+    _redPackets.clear();
+    _readReceiptTimer?.cancel();
+    _readReceiptTimer = null;
+    _readReceipts.drain();
     _sessionsCache = null;
+    _offlineCache.reset();
     _state = ChatServiceState.unauthenticated;
     _lastError = null;
     _setState(ChatServiceState.unauthenticated);
@@ -1621,6 +1765,7 @@ class ChatService {
     await _historyCtrl.close();
     await _sessionCtrl.close();
     await _dispatcher.dispose();
+    await _redPacketCtrl.close();
   }
 
   // ── 内部 ──────────────────────────────────────────────────────────────

@@ -34,9 +34,8 @@ class PlatformCapabilities {
           tray: true,
         ),
         TargetPlatform.windows => const PlatformCapabilities(
-          backgroundNotifications: false,
+          backgroundNotifications: true,
           tray: true,
-          limitation: 'Windows 版目前仅支持前台聊天：没有后台通知（托盘可用）。',
         ),
         TargetPlatform.macOS => const PlatformCapabilities(
           backgroundNotifications: false,

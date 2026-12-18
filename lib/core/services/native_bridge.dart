@@ -118,12 +118,54 @@ class NativeBridge {
   /// 原生 → Dart：用户点击了消息通知。
   ///
   /// 冷启动经 [initialNotificationSessionKey]，热启动经这里回调。
+  static void Function(String sessionKey, String text)? _replyHandler;
+
+  /// 原生 → Dart：通知上的内联回复文本。
+  static void setNotificationReplyHandler(
+    void Function(String sessionKey, String text) handler,
+  ) {
+    _replyHandler = handler;
+  }
+
+  /// 冷启动补发：上次引擎不在时落盘的通知回复。
+  static Future<List<({String sessionKey, String text})>>
+  pendingNotificationReplies() async {
+    try {
+      final raw = await _channel.invokeMethod<List<Object?>>(
+        'getPendingNotificationReplies',
+      );
+      if (raw == null) return const [];
+      return [
+        for (final e in raw)
+          if (e is Map &&
+              e['sessionKey'] is String &&
+              e['text'] is String)
+            (
+              sessionKey: e['sessionKey'] as String,
+              text: e['text'] as String,
+            ),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
   static void setNotificationTapHandler(void Function(String sessionKey) handler) {
     _channel.setMethodCallHandler((call) async {
-      if (call.method != 'onNotificationTap') return null;
-      final args = call.arguments;
-      final key = args is Map ? args['sessionKey']?.toString() : null;
-      if (key != null && key.isNotEmpty) handler(key);
+      if (call.method == 'onNotificationTap') {
+        final args = call.arguments;
+        final key = args is Map ? args['sessionKey']?.toString() : null;
+        if (key != null && key.isNotEmpty) handler(key);
+      } else if (call.method == 'onNotificationReply') {
+        final args = call.arguments;
+        if (args is Map) {
+          final key = args['sessionKey']?.toString();
+          final text = args['text']?.toString();
+          if (key != null && key.isNotEmpty && text != null && text.isNotEmpty) {
+            _replyHandler?.call(key, text);
+          }
+        }
+      }
       return null;
     });
   }

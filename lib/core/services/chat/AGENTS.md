@@ -1,6 +1,6 @@
 # lib/core/services/chat
 
-**Score: 10** — 12 files / 2,097 LOC; distinct domain (realtime push + WS lifecycle) versus the HTTP clients one level up.
+**Score: 10** — 19 files / 3,227 LOC; distinct domain (realtime push + WS lifecycle) versus the HTTP clients one level up.
 
 ## OVERVIEW
 WebSocket side of chat: push dispatch, WS lifecycle, reconnect backoff/catch-up, message upsert, session reload, and per-account display caches.
@@ -12,6 +12,7 @@ WebSocket side of chat: push dispatch, WS lifecycle, reconnect backoff/catch-up,
 | WS lifecycle | connection_manager.dart (187) — `ChatConnectionManager`; channel config in ../chatpush.dart |
 | Backoff | reconnect_policy.dart (72) — pure; `ReconnectPolicy`, RNG constructor-injected |
 | Reconnect catch-up | reconnect_history.dart (54) — pure `reconnectHistoryTargets`（只挑掉线窗口内有动静/未读的会话） |
+| Read receipts | read_receipts.dart — `ReadReceiptBuffer`；好友 `friend_check_newchat`、群 `group_red_dot_info` 的去抖批量上报 |
 | Persist & reload | message_store.dart (write queue + idempotent insert), message_upserter.dart, offline_cache.dart (restores NEWEST 200/session), history_pager.dart (cursors, load-older, day windows, collapse) |
 | Retry queue | outbox.dart (persisted failed sends, exponential backoff + jitter, flush on reconnect) |
 | Display caches | profile_cache.dart (236), group_name_cache.dart (79) |

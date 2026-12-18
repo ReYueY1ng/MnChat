@@ -30,7 +30,9 @@ import '../core/models/chat_envelope.dart';
 import '../core/models/gift_catalog.dart' show giftIconAsset, hasGiftIcon;
 import '../core/models/clipboard_image.dart'
     show firstImagePath, imagePathsFromClipboard;
+import '../core/services/clipboard_image.dart' show readClipboardImage;
 import '../core/models/nickname.dart' show plainNickname;
+import '../core/models/red_packet.dart' show RedPacketInvite;
 import '../core/models/session_key.dart' show sessionKeyOf;
 import '../core/services/chat_service.dart';
 import '../core/services/chat_image_prep.dart'
@@ -1453,13 +1455,19 @@ class _ChatPageState extends ConsumerState<ChatPage>
   Future<void> _pasteImageFromClipboard() async {
     final l10n = l10nOf(context);
     if (_imageSending) return;
+    // 先读真实位图（截图工具复制），没有再回退到桌面文件管理器的图片路径。
+    final bytes = await readClipboardImage();
+    if (bytes != null) {
+      await _sendImageBytes(bytes, 'clipboard.png');
+      return;
+    }
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final paths = imagePathsFromClipboard(
       data?.text ?? '',
       exists: (p) => File(p).existsSync(),
     );
     if (paths.isEmpty) {
-      _toast(l10n?.chatNoImageFilePath ?? '剪贴板里没有图片文件路径');
+      _toast(l10n?.chatNoImageFilePath ?? '剪贴板里没有图片');
       return;
     }
     final file = File(paths.first);
@@ -1859,17 +1867,84 @@ class _ChatPageState extends ConsumerState<ChatPage>
           SafeArea(child: _ForwardTargetPicker(sessions: sessions)),
     );
     if (!mounted || target == null) return;
-    var text = messages
-        .map(_searchableText)
-        .where((t) => t.trim().isNotEmpty)
-        .join('\n');
-    if (text.trim().isEmpty) {
-      _toast(l10nOf(context)?.chatThisMessageTextForward ?? '这条消息没有可转发的文本');
-      return;
-    }
-    if (messages.length > 1) text = l10nOf(context)?.chatForwardChatHistory(text) ?? '转发聊天记录：\n$text';
+    final rich = messages.where((m) {
+      final ext = m.metadata?['extend']?.toString() ?? '';
+      return ext.isNotEmpty;
+    }).toList();
     final service = ref.read(chatServiceProvider);
     try {
+      if (rich.isNotEmpty) {
+        // 富媒体逐条转发：保留原 extend_data（礼物/红包/动态/语音/图片卡），
+        // 不再退化成正文；纯文本消息仍按合并文本发送。
+        var sent = 0;
+        for (final m in messages) {
+          final ext = m.metadata?['extend']?.toString() ?? '';
+          final text = (m.metadata?['text']?.toString().isNotEmpty == true
+                  ? m.metadata!['text'].toString()
+                  : _searchableText(m))
+              .trim();
+          if (ext.isEmpty) {
+            if (text.isEmpty) continue;
+            if (target.type == ChatSessionType.friend) {
+              await service.sendFriendMessage(target.id, text);
+            } else {
+              await service.sendGroupMessage(target.id, text);
+            }
+            service.addLocalMessage(target.type, target.id, text);
+          } else {
+            // 礼物/红包卡带原接收人 token，原样转发会让新接收人冒领；
+            // 这两类卡片只转发可见正文。
+            final bound = ext.contains('SendFriendGift') ||
+                ext.contains('SendFriendRedPocket');
+            if (bound) {
+              if (text.isEmpty) continue;
+              if (target.type == ChatSessionType.friend) {
+                await service.sendFriendMessage(target.id, text);
+              } else {
+                await service.sendGroupMessage(target.id, text);
+              }
+              service.addLocalMessage(target.type, target.id, text);
+              sent++;
+              continue;
+            }
+            await service.sendMessageWithExtend(
+              type: target.type,
+              sessionId: target.id,
+              text: text.isEmpty ? '[分享]' : text,
+              extendData: ext,
+              // 图片/语音/动态/自定义面板都是分享类（msgtype=4）；
+              // 用 1 会只发正文，对端看不到卡片。
+              msgType: 4,
+            );
+            service.addLocalMessage(
+              target.type,
+              target.id,
+              text.isEmpty ? '[分享]' : text,
+              extendData: ext,
+            );
+          }
+          sent++;
+        }
+        if (!mounted) return;
+        if (sent == 0) {
+          _toast(l10nOf(context)?.chatThisMessageTextForward ?? '这条消息没有可转发的文本');
+          return;
+        }
+        _selection.exit();
+        _toast(l10nOf(context)?.toastForwarded ?? '已转发');
+        return;
+      }
+      var text = messages
+          .map(_searchableText)
+          .where((t) => t.trim().isNotEmpty)
+          .join('\n');
+      if (text.trim().isEmpty) {
+        _toast(l10nOf(context)?.chatThisMessageTextForward ?? '这条消息没有可转发的文本');
+        return;
+      }
+      if (messages.length > 1) {
+        text = l10nOf(context)?.chatForwardChatHistory(text) ?? '转发聊天记录：\n$text';
+      }
       if (target.type == ChatSessionType.friend) {
         await service.sendFriendMessage(target.id, text);
       } else {

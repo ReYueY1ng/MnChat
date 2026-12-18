@@ -576,7 +576,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get chatNoEarlierChatHistory => '没有更早的聊天记录了';
 
   @override
-  String get chatNoImageFilePath => '剪贴板里没有图片文件路径';
+  String get chatNoImageFilePath => '剪贴板里没有图片';
 
   @override
   String get chatNoMatchingMembers => '没有匹配的成员';
@@ -615,6 +615,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get chatRedPacketsMustClaimed => '红包需在游戏内领取';
+
+  @override
+  String get chatRedPacketTapToClaim => '点击领取';
+
+  @override
+  String get chatRedPacketClaimed => '红包已领取';
+
+  @override
+  String chatRedPacketClaimFailed(Object p1) {
+    return '领取失败：$p1';
+  }
 
   @override
   String chatResent(Object sent) {

@@ -122,9 +122,11 @@ class AuthNotifier extends Notifier<AuthState> {
     final service = ref.read(chatServiceProvider);
     // reset() 是 async：fire-and-forget，出错也交由内部处理，不阻塞登出流程
     unawaited(service.reset());
-    // 换账号：关闭当前打开的会话 + 清空聊天控制器，防止旧账号消息残留
+    // 换账号：关闭当前打开的会话 + 清空聊天控制器与账号级本机标记，
+    // 防止旧账号的「本机删除/收藏」套到新账号的消息上。
     ref.read(activeSessionProvider.notifier).close();
     ref.read(chatBridgeProvider).reset();
+    ref.read(messageMarksStoreProvider).clear();
     state = const AuthState();
   }
 }

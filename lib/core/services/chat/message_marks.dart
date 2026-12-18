@@ -25,17 +25,23 @@ class MessageMarksStore {
   final Map<String, Set<String>> _hidden = <String, Set<String>>{};
   final Map<String, Set<String>> _favorite = <String, Set<String>>{};
 
+  /// 这些镜像属于哪个账号；0 = 尚未载入。切换账号时整份丢弃，
+  /// 否则同名会话 key 会把上一个账号的隐藏/收藏状态套到新账号上。
+  int _owner = 0;
+
   /// 载入某会话的标记（幂等：已载入过直接返回）。
   ///
   /// 失败只记日志并保持未载入状态（下次进会话再试）—— 标记是辅助功能，
   /// 不该阻断聊天。
   Future<void> ensureLoaded(String sessionKey) async {
+    final db = _getDb();
+    final owner = _getMyUin();
+    if (owner != _owner) clear();
+    _owner = owner;
     if (_hidden.containsKey(sessionKey) &&
         _favorite.containsKey(sessionKey)) {
       return;
     }
-    final db = _getDb();
-    final owner = _getMyUin();
     if (db == null || owner == 0) return;
     try {
       final hidden = await db.messageMarkKeys(
@@ -96,6 +102,9 @@ class MessageMarksStore {
     int time,
     bool on,
   ) async {
+    final owner = _getMyUin();
+    if (owner != _owner) clear();
+    _owner = owner;
     final key = messageMarkKey(uin, time);
     final set = mirror.putIfAbsent(sessionKey, () => <String>{});
     if (on) {
@@ -104,7 +113,6 @@ class MessageMarksStore {
       set.remove(key);
     }
     final db = _getDb();
-    final owner = _getMyUin();
     if (db == null || owner == 0) return;
     try {
       await db.setMessageMark(
@@ -124,5 +132,6 @@ class MessageMarksStore {
   void clear() {
     _hidden.clear();
     _favorite.clear();
+    _owner = 0;
   }
 }

@@ -6,8 +6,10 @@ list(APPEND FLUTTER_PLUGIN_LIST
   app_links_linux
   desktop_drop
   dynamic_color
+  local_notifier
   media_kit_libs_linux
   media_kit_video
+  pasteboard
   record_linux
   screen_retriever_linux
   tray_manager

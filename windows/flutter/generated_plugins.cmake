@@ -6,7 +6,9 @@ list(APPEND FLUTTER_PLUGIN_LIST
   app_links
   desktop_drop
   dynamic_color
+  local_notifier
   media_kit_video
+  pasteboard
   record_windows
   screen_retriever_windows
   tray_manager

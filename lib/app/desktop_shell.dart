@@ -39,6 +39,17 @@ Future<void> initDesktopShell(AppDatabase db) async {
   }
 }
 
+/// 从托盘/隐藏状态把窗口带回前台（通知点击时用）。失败只记日志。
+Future<void> showDesktopWindow() async {
+  if (!TrayService.isDesktop) return;
+  try {
+    await windowManager.show();
+    await windowManager.focus();
+  } catch (e) {
+    log.warn('显示主窗口失败: $e', tag: _logTag);
+  }
+}
+
 Future<void> _restoreWindowSize(SettingsStore store) async {
   if (!TrayService.isDesktop) return;
   try {

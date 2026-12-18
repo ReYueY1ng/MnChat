@@ -15,6 +15,7 @@ import 'dart:async';
 
 import 'package:dbus/dbus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:local_notifier/local_notifier.dart';
 
 import '../utils/log.dart';
 import 'native_bridge.dart';
@@ -31,6 +32,14 @@ enum NotificationAction {
 /// 把 freedesktop 的 action key 映射成内部动作（未知一律当打开）。
 NotificationAction notificationActionFrom(String action) =>
     action == 'mark-read' ? NotificationAction.markRead : NotificationAction.open;
+
+/// 通知内联回复的文本。
+class NotificationReply {
+  const NotificationReply({required this.sessionKey, required this.text});
+
+  final String sessionKey;
+  final String text;
+}
 
 /// 一条会话消息通知。
 class MessageNotification {
@@ -100,6 +109,9 @@ abstract class NotificationService {
   /// 用户点击通知（载荷为 sessionKey）。
   Stream<String> get taps;
 
+  /// 用户在通知上直接输入的回复（Android RemoteInput）。
+  Stream<NotificationReply> get replies;
+
   /// 用户在通知上点「标记已读」（载荷为 sessionKey）。
   ///
   /// 只有提供该动作的平台（目前是 Linux）会发；其它平台返回空流。
@@ -116,14 +128,28 @@ abstract class NotificationService {
 class AndroidNotificationService implements NotificationService {
   final _taps = StreamController<String>.broadcast();
   final _reads = StreamController<String>.broadcast();
+  final _replies = StreamController<NotificationReply>.broadcast();
   bool _inited = false;
 
   @override
   Future<void> init() async {
     if (_inited) return;
     _inited = true;
-    // 热启动：原生点击通知 → 回调 → 转发到 taps
+    // 热启动：原生点击通知 → 回调 → 转发到 taps；内联回复走 replies。
     NativeBridge.setNotificationTapHandler(_taps.add);
+    NativeBridge.setNotificationReplyHandler(
+      (key, text) => _replies.add(
+        NotificationReply(sessionKey: key, text: text),
+      ),
+    );
+    for (final pending in await NativeBridge.pendingNotificationReplies()) {
+      _replies.add(
+        NotificationReply(
+          sessionKey: pending.sessionKey,
+          text: pending.text,
+        ),
+      );
+    }
   }
 
   @override
@@ -169,8 +195,12 @@ class AndroidNotificationService implements NotificationService {
       NativeBridge.initialNotificationSessionKey();
 
   @override
+  Stream<NotificationReply> get replies => _replies.stream;
+
+  @override
   void dispose() {
     _taps.close();
+    _replies.close();
   }
 }
 
@@ -314,6 +344,9 @@ class LinuxNotificationService implements NotificationService {
   Stream<String> get readRequests => _reads.stream;
 
   @override
+  Stream<NotificationReply> get replies => const Stream<NotificationReply>.empty();
+
+  @override
   Future<String?> initialTapSessionKey() async => null;
 
   @override
@@ -325,6 +358,91 @@ class LinuxNotificationService implements NotificationService {
     _ready = false;
     if (client != null) unawaited(client.close());
     unawaited(_taps.close());
+  }
+}
+
+/// Windows：`local_notifier`（WinRT toast）。应用常驻托盘时，窗口隐藏仍能弹。
+///
+/// 同一会话用固定 identifier 复用通知；点击回调直接推给 [taps]，由入口层
+/// 打开会话并把窗口重新显示出来。
+class WindowsNotificationService implements NotificationService {
+  final _taps = StreamController<String>.broadcast();
+  final _reads = StreamController<String>.broadcast();
+  final Map<String, LocalNotification> _live = <String, LocalNotification>{};
+  bool _ready = false;
+
+  @override
+  Future<void> init() async {
+    if (_ready) return;
+    try {
+      await localNotifier.setup(appName: 'MnChat');
+      _ready = true;
+    } catch (e) {
+      log.warn('Windows 通知初始化失败: $e', tag: 'notify.windows');
+    }
+  }
+
+  @override
+  Future<bool> requestPermission() async => true;
+
+  @override
+  Future<void> showMessage(MessageNotification n) async {
+    if (!_ready) return;
+    try {
+      final old = _live.remove(n.sessionKey);
+      if (old != null) await old.destroy();
+      final body = n.lines.length > 1 ? n.lines.join('\n') : n.text;
+      final notification = LocalNotification(
+        identifier: n.sessionKey,
+        title: n.title,
+        body: body,
+        silent: !n.sound,
+      );
+      notification.onClick = () => _taps.add(n.sessionKey);
+      _live[n.sessionKey] = notification;
+      await notification.show();
+    } catch (e) {
+      log.warn('Windows 通知发送失败: $e', tag: 'notify.windows');
+    }
+  }
+
+  @override
+  Future<void> cancel(String sessionKey) async {
+    final n = _live.remove(sessionKey);
+    if (n == null) return;
+    try {
+      await n.destroy();
+    } catch (e) {
+      log.warn('Windows 通知关闭失败: $e', tag: 'notify.windows');
+    }
+  }
+
+  @override
+  Future<void> cancelAll() async {
+    for (final key in _live.keys.toList()) {
+      await cancel(key);
+    }
+  }
+
+  @override
+  Future<void> setBackgroundMode(bool background) async {}
+
+  @override
+  Stream<String> get taps => _taps.stream;
+
+  @override
+  Stream<String> get readRequests => _reads.stream;
+
+  @override
+  Stream<NotificationReply> get replies => const Stream<NotificationReply>.empty();
+
+  @override
+  Future<String?> initialTapSessionKey() async => null;
+
+  @override
+  void dispose() {
+    unawaited(_taps.close());
+    unawaited(_reads.close());
   }
 }
 
@@ -355,6 +473,9 @@ class NoopNotificationService implements NotificationService {
   Stream<String> get readRequests => const Stream<String>.empty();
 
   @override
+  Stream<NotificationReply> get replies => const Stream<NotificationReply>.empty();
+
+  @override
   Future<String?> initialTapSessionKey() async => null;
 
   @override
@@ -368,6 +489,8 @@ NotificationService createNotificationService() {
       return AndroidNotificationService();
     case TargetPlatform.linux:
       return LinuxNotificationService();
+    case TargetPlatform.windows:
+      return WindowsNotificationService();
     default:
       return NoopNotificationService();
   }

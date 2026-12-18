@@ -1,4 +1,4 @@
-// 平台能力矩阵：Windows 前台聊天 + 托盘（无后台通知），Linux/Android 全量。
+// 平台能力矩阵：Windows 有后台通知与托盘；Linux/Android 全量。
 import 'package:flutter/foundation.dart' show TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mnchat/core/services/platform_capabilities.dart';
@@ -15,12 +15,11 @@ void main() {
     expect(android.tray, isFalse);
   });
 
-  test('Windows 有托盘、无后台通知，并给出提示文案', () {
+  test('Windows 有托盘与后台通知', () {
     final win = PlatformCapabilities.forTarget(TargetPlatform.windows);
-    expect(win.backgroundNotifications, isFalse);
+    expect(win.backgroundNotifications, isTrue);
     expect(win.tray, isTrue);
-    expect(win.limitation, contains('Windows'));
-    expect(win.limitation, contains('后台通知'));
+    expect(win.limitation, isNull);
   });
 
   test('未支持平台同样不声称有通知', () {

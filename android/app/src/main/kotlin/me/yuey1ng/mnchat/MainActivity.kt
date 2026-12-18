@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -22,6 +24,25 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "mnchat/native"
         private const val REQ_POST_NOTIFICATIONS = 1001
+
+        @Volatile
+        private var replyChannel: MethodChannel? = null
+
+        /** 把通知内联回复送到 Dart；引擎不在时返回 false，由服务落盘。 */
+        fun deliverReply(sessionKey: String, text: String): Boolean {
+            val ch = replyChannel ?: return false
+            Handler(Looper.getMainLooper()).post {
+                try {
+                    ch.invokeMethod(
+                        "onNotificationReply",
+                        mapOf("sessionKey" to sessionKey, "text" to text)
+                    )
+                } catch (e: Exception) {
+                    android.util.Log.w("MnChat", "转发通知回复失败: $e")
+                }
+            }
+            return true
+        }
     }
 
     private var channel: MethodChannel? = null
@@ -39,6 +60,7 @@ class MainActivity : FlutterActivity() {
 
         val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         channel = ch
+        replyChannel = ch
         ch.setMethodCallHandler { call, result ->
             when (call.method) {
                 "startBackgroundService" ->
@@ -88,6 +110,9 @@ class MainActivity : FlutterActivity() {
                     initialSessionKey = null // 只交付一次
                     result.success(key)
                 }
+
+                "getPendingNotificationReplies" ->
+                    result.success(ChatBackgroundService.drainPendingReplies(this))
 
                 "moveTaskToBack" -> {
                     // 返回键 → 隐藏到后台（前台服务继续收推送）
@@ -141,6 +166,12 @@ class MainActivity : FlutterActivity() {
             grantResults[0] == PackageManager.PERMISSION_GRANTED
         permissionResult?.success(granted)
         permissionResult = null
+    }
+
+    override fun onDestroy() {
+        if (replyChannel === channel) replyChannel = null
+        channel = null
+        super.onDestroy()
     }
 
     /**

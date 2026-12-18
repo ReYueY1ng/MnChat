@@ -124,6 +124,42 @@ final outboxServiceProvider = Provider<OutboxService>((ref) {
   return service;
 });
 
+// ── 红包邀请（主连接 send_red_packet）──────────────────────────────────
+
+/// 发送者 uin → 待领取红包。红包卡据此显示「领取」而不是去游戏里领。
+final redPacketInvitesProvider =
+    NotifierProvider<RedPacketInviteNotifier, Map<int, RedPacketInvite>>(
+      RedPacketInviteNotifier.new,
+    );
+
+class RedPacketInviteNotifier
+    extends Notifier<Map<int, RedPacketInvite>> {
+  StreamSubscription<RedPacketInvite>? _sub;
+
+  @override
+  Map<int, RedPacketInvite> build() {
+    // 账号切换/登出时重建，清掉上一账号的红包邀请。
+    ref.watch(myUinProvider);
+    final service = ref.watch(chatServiceProvider);
+    _sub?.cancel();
+    _sub = service.redPacketInvites.listen((invite) {
+      if (!ref.mounted) return;
+      state = {...state, invite.opUin: invite};
+    });
+    ref.onDispose(() {
+      _sub?.cancel();
+      _sub = null;
+    });
+    return {...service.pendingRedPackets};
+  }
+
+  /// 领取成功后由聊天卡调用，避免同一红包重复显示。
+  void take(int uin) {
+    if (!state.containsKey(uin)) return;
+    state = {...state}..remove(uin);
+  }
+}
+
 /// 发件箱快照（按会话计数）：UI 用它显示「N 条待重发」。
 final outboxSnapshotProvider = StreamProvider<OutboxSnapshot>((ref) async* {
   final service = ref.watch(outboxServiceProvider);

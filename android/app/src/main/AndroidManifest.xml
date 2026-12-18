@@ -52,6 +52,10 @@
             android:name=".ChatBackgroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync"/>
+        <!-- 通知内联回复：系统 RemoteInput 把文本写进这个 receiver -->
+        <receiver
+            android:name=".NotificationReplyReceiver"
+            android:exported="false"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
